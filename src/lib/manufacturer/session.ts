@@ -19,7 +19,7 @@ import { getRequestMetadata } from "./http";
 import { ApiError } from "./http";
 
 export const SESSION_COOKIE = "eximera_mp_session";
-export const SESSION_DURATION_MS = 1000 * 60 * 60 * 12;
+export const SESSION_DURATION_MS = 1000 * 60 * 60 * 24 * 7;
 
 export type TenantContext = {
   sessionId: string;
@@ -62,41 +62,71 @@ function readEnv(name: string) {
   return value && value.trim() ? value.trim() : undefined;
 }
 
-export function isSecureRequest(_request?: Request) {
+/**
+ * Resolve the effective scheme of the incoming request.
+ *
+ * Order (as in the reference implementation):
+ *   COOKIE_SECURE override → x-forwarded-proto → Origin scheme →
+ *   request URL protocol
+ *
+ * Two environment quirks are handled explicitly:
+ *  - the Next.js standalone server rewrites x-forwarded-proto to "http", so a
+ *    literal "http" is not trusted on its own;
+ *  - the preview proxy may forward only `Origin`, which is authoritative for
+ *    the browser's real scheme.
+ */
+function resolveRequestScheme(request?: Request): "https" | "http" {
+  if (!request) return "http";
+
+  const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  if (forwardedProto === "https") return "https";
+
+  const origin = request.headers.get("origin");
+  if (origin) {
+    if (origin.startsWith("https://")) return "https";
+    if (origin.startsWith("http://")) return "http";
+  }
+
+  const referer = request.headers.get("referer");
+  if (referer?.startsWith("https://")) return "https";
+
+  if (forwardedProto === "http") return "http";
+
+  try {
+    return new URL(request.url).protocol === "https:" ? "https" : "http";
+  } catch {
+    return "http";
+  }
+}
+
+/**
+ * `true` when the session cookie must carry `Secure`.
+ *
+ * Strategy from the reference system: httpOnly always; SameSite=None + Secure +
+ * Partitioned outside localhost (works inside iframes / third-party contexts),
+ * SameSite=Lax on plain-HTTP localhost where Secure cookies are rejected.
+ * COOKIE_SECURE overrides the detection either way.
+ */
+export function isSecureRequest(request?: Request) {
   const override = readEnv("COOKIE_SECURE");
   if (override === "true") return true;
   if (override === "false") return false;
 
-  // A hosted sandbox/preview is always served over HTTPS.
-  if (
-    readEnv("E2B_SANDBOX_ID") ||
-    readEnv("E2B_PUBLIC_ORIGIN") ||
-    readEnv("E2B_SANDBOX_URL") ||
-    readEnv("ARENA_SANDBOX_ID")
-  ) {
-    return true;
+  if (resolveRequestScheme(request) === "https") return true;
+
+  // Plain HTTP: only allow non-Secure cookies for a loopback host, otherwise a
+  // hosted deployment would silently issue cookies the browser discards.
+  if (request) {
+    const hostValue =
+      request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ??
+      request.headers.get("host") ??
+      "";
+    if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(hostValue)) {
+      return process.env.NODE_ENV === "production";
+    }
   }
 
-  /**
-   * NOTE: do NOT derive this from request headers.
-   *
-   * The Next.js standalone server rewrites `x-forwarded-proto` to `http`
-   * before the request reaches our code, so header sniffing silently produced
-   * non-Secure cookies on an HTTPS-only preview — and the browser then dropped
-   * the session cookie, which looked like "login does not work".
-   *
-   * The deployment therefore declares its scheme explicitly. `npm start`
-   * passes PUBLIC_ORIGIN/https automatically (see scripts/start.mjs).
-   */
-  const publicOrigin = readEnv("PUBLIC_ORIGIN") ?? readEnv("APP_BASE_URL") ?? "";
-  if (publicOrigin.startsWith("https://")) return true;
-  if (publicOrigin.startsWith("http://localhost") || publicOrigin.startsWith("http://127.0.0.1")) {
-    return false;
-  }
-
-  // Unknown scheme: prefer Secure. A dropped cookie on HTTP is less harmful
-  // than a session that silently never persists on HTTPS.
-  return process.env.NODE_ENV === "production";
+  return false;
 }
 
 export function sessionCookieOptions(expiresAt: Date, request?: Request) {
@@ -108,6 +138,7 @@ export function sessionCookieOptions(expiresAt: Date, request?: Request) {
     partitioned: secure,
     path: "/",
     expires: expiresAt,
+    maxAge: Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 1000)),
   };
 }
 
@@ -120,6 +151,7 @@ export function csrfCookieOptions(expiresAt: Date, request?: Request) {
     partitioned: secure,
     path: "/",
     expires: expiresAt,
+    maxAge: Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 1000)),
   };
 }
 

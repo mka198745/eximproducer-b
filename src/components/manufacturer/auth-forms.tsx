@@ -6,7 +6,7 @@ import { useState, type FormEvent } from "react";
 import { AlertCircle, ArrowRight, CheckCircle2, Eye, EyeOff, Loader2 } from "lucide-react";
 import { Button, Input } from "@/components/manufacturer/ui";
 import { AuthShell } from "@/components/manufacturer/auth-shell";
-import { rememberAuthPayload } from "@/lib/manufacturer/client-auth";
+import { hasSessionCookie, rememberAuthPayload } from "@/lib/manufacturer/client-auth";
 
 type ApiPayload<T> = {
   ok: boolean;
@@ -102,14 +102,30 @@ export function LoginForm() {
     setError(null);
     setLoading(true);
     try {
-      const result = await postJson<{ token: string; expiresAt: number; csrfToken: string }>(
-        "/api/manufacturer/auth/login",
-        { email, password },
-      );
+      const result = await postJson<{
+        token: string;
+        expiresAt: number;
+        csrfToken: string;
+        handoffPath?: string;
+      }>("/api/manufacturer/auth/login", { email, password });
+
       // Mirror the session into localStorage: if the browser drops the cookie
-      // (iframe/third-party), every following request still authenticates.
+      // (iframe/third-party), API calls still authenticate via the header.
       rememberAuthPayload(result);
-      router.push("/uretici/panel/genel-bakis");
+
+      /**
+       * Cookie-capability check. When the browser has refused our session
+       * cookie, navigating to the panel would bounce straight back here. In
+       * that case we follow the single-use handoff URL instead, which lets the
+       * guarded page claim a real cookie session server-side.
+       */
+      const cookieAccepted = hasSessionCookie();
+      const target =
+        !cookieAccepted && result.handoffPath
+          ? result.handoffPath
+          : "/uretici/panel/genel-bakis";
+
+      router.push(target);
       router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Giriş yapılamadı.");

@@ -1,52 +1,28 @@
 import type { ReactNode } from "react";
-import { Suspense } from "react";
-import { Loader2 } from "lucide-react";
+import { redirect } from "next/navigation";
 import { PortalShell } from "@/components/manufacturer/portal-shell";
-import { SessionBridge, SessionWatchdog } from "@/components/manufacturer/session-bridge";
-import { getCurrentSession } from "@/lib/manufacturer/session";
+import { resolvePanelSession } from "@/lib/manufacturer/panel-access";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Panel guard.
+ *
+ * Session resolution is cookie-first. A `?kt=` handoff nonce never reaches this
+ * component: middleware rewrites it to the handoff route handler, which writes
+ * the session cookie and redirects back here (see src/middleware.ts).
+ *
+ * If no session exists the user goes straight to the sign-in screen. There is
+ * no client-side spinner or bridge, so the flow always terminates.
+ */
 export default async function ManufacturerPanelLayout({
   children,
 }: {
   children: ReactNode;
 }) {
-  const session = await getCurrentSession();
+  const { session } = await resolvePanelSession(null);
 
-  /**
-   * No cookie session: do NOT redirect straight away. The browser may still
-   * hold a token in localStorage (cookies blocked inside an iframe preview),
-   * and redirecting here would bounce the user between /panel and /giris
-   * forever while the client bridge never gets a chance to run.
-   *
-   * Instead we render a bare shell with the bridge, which claims a handoff
-   * nonce and reloads with a real session cookie. The bridge falls back to a
-   * normal redirect only when no token exists at all.
-   */
-  if (!session) {
-    return (
-      <div className="min-h-screen bg-[#F5F7FA]">
-        <Suspense fallback={null}>
-          <SessionBridge />
-        </Suspense>
-        <div className="grid min-h-screen place-items-center">
-          <div className="flex flex-col items-center gap-3 text-slate-500">
-            <Loader2 className="h-6 w-6 animate-spin text-[#1F5EFF]" />
-            <p className="text-sm">Oturum doğrulanıyor…</p>
-            <SessionWatchdog />
-          </div>
-        </div>
-      </div>
-    );
-  }
+  if (!session) redirect("/uretici/giris");
 
-  return (
-    <PortalShell session={session}>
-      <Suspense fallback={null}>
-        <SessionBridge />
-      </Suspense>
-      {children}
-    </PortalShell>
-  );
+  return <PortalShell session={session}>{children}</PortalShell>;
 }

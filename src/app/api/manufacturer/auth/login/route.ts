@@ -10,6 +10,7 @@ import {
 import {
   SESSION_COOKIE,
   csrfCookieOptions,
+  mintHandoffNonce,
   sessionCookieOptions,
 } from "@/lib/manufacturer/session";
 import { cookies } from "next/headers";
@@ -24,6 +25,12 @@ export async function POST(request: Request) {
 
     const result = loginManufacturer(input, request);
     const csrfToken = createCsrfToken();
+    const handoff = mintHandoffNonce({
+      userId: result.userId,
+      organizationId: result.organizationId,
+      request,
+    });
+
     const response = apiOk({
       userId: result.userId,
       organizationId: result.organizationId,
@@ -32,6 +39,12 @@ export async function POST(request: Request) {
       // `Authorization: Bearer` / `X-Auth-Token` (see lib/client-auth.ts).
       token: result.session.token,
       expiresAt: result.session.expiresAt,
+      /**
+       * Single-use handoff URL: if the browser refused the cookie (third-party
+       * iframe), opening this lets the guarded page claim the nonce itself and
+       * receive a real session cookie.
+       */
+      handoffPath: `/api/manufacturer/auth/handoff?kt=${handoff.nonce}`,
     });
 
     response.cookies.set(

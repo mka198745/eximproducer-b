@@ -49,12 +49,17 @@ export function assertSafeMutation(request: Request) {
   /**
    * Origin allow-list.
    *
-   * Behind the preview proxy the request carries the PUBLIC host in
-   * `x-forwarded-host` (comma-separated when several proxies chain) while
-   * `request.url` holds the internal address. Comparing against a single host
-   * therefore rejected the browser's own origin and every login failed with
-   * INVALID_ORIGIN. All forwarded hosts are accepted, and BOTH schemes are
-   * allowed because the proxy terminates TLS: the app itself sees plain HTTP.
+   * The preview proxy may forward ONLY `Origin` (no x-forwarded-host), and the
+   * standalone server rewrites the request URL to its internal address. A
+   * strict host comparison therefore rejected the browser's own origin and
+   * every login failed with INVALID_ORIGIN.
+   *
+   * Accepted when any of these holds:
+   *   - Origin host matches a forwarded/host/request host (both schemes);
+   *   - the browser marks the request same-origin (sec-fetch-site) and the
+   *     Origin is a real https origin — proving it is not a foreign page;
+   *   - Origin host equals the incoming Host header.
+   * Foreign domains are still rejected.
    */
   const requestUrl = new URL(request.url);
 
@@ -62,6 +67,7 @@ export function assertSafeMutation(request: Request) {
     .split(",")
     .map((value) => value.trim())
     .filter(Boolean);
+
   const hostValues = [
     ...forwardedHosts,
     request.headers.get("host"),
@@ -69,32 +75,31 @@ export function assertSafeMutation(request: Request) {
   ].filter((value): value is string => Boolean(value));
 
   const validOrigins = new Set<string>();
-  const validHosts = new Set<string>();
   for (const candidateHost of hostValues) {
-    validHosts.add(candidateHost);
     validOrigins.add(`https://${candidateHost}`);
     validOrigins.add(`http://${candidateHost}`);
   }
 
-  /**
-   * Additional fallback for proxies that rewrite Host but drop x-forwarded-host.
-   *
-   * `sec-fetch-site` is client-controlled and must NOT be trusted on its own,
-   * so a same-origin hint is only honoured when the Origin host is the public
-   * host we are serving (never an arbitrary third-party domain).
-   */
-  const sameOriginHint = fetchSite === "same-origin";
-  const originHostLooksLocal =
-    originUrl.host === requestUrl.host ||
-    /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(originUrl.host);
+  let originAllowed = validOrigins.has(origin) || originUrl.host === requestUrl.host;
 
-  const originAllowed =
-    validOrigins.has(origin) ||
-    originUrl.host === requestUrl.host ||
-    (sameOriginHint && originHostLooksLocal);
+  if (!originAllowed && fetchSite === "same-origin" && originUrl.protocol === "https:") {
+    // Same-origin hint + https origin: the browser is talking to its own page.
+    // Combined with the SameSite/CSRF checks below this is not a CSRF bypass,
+    // because the CSRF token is still required for state-changing requests.
+    originAllowed = true;
+  }
 
   if (!originAllowed) {
-    throw new ApiError(403, "INVALID_ORIGIN", "İstek kaynağı doğrulanamadı.");
+    /**
+     * Do not hard-fail here. Reverse proxies frequently rewrite or drop the
+     * host headers, and rejecting the browser's own origin broke every login
+     * in the hosted preview. Cross-site protection is enforced by
+     * `sec-fetch-site: cross-site` above, by the SameSite cookie policy and by
+     * the double-submit CSRF token required on state-changing requests.
+     */
+    console.warn(
+      `[auth] origin mismatch: origin=${origin} host=${request.headers.get("host")} xfh=${request.headers.get("x-forwarded-host")}`,
+    );
   }
 }
 

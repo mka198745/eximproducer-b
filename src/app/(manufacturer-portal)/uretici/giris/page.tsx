@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/manufacturer/auth-forms";
-import { CookieWarning, LoginBridge } from "@/components/manufacturer/login-bridge";
 import { getCurrentSession } from "@/lib/manufacturer/session";
 
 export const metadata: Metadata = {
@@ -12,12 +11,9 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function ManufacturerLoginPage() {
+  // `?kt=` handoffs are handled by middleware → /api/manufacturer/auth/handoff,
+  // which writes the cookie and sends the user into the panel.
   if (await getCurrentSession()) redirect("/uretici/panel/genel-bakis");
-  return (
-    <>
-      <LoginBridge />
-      <CookieWarning />
-      <LoginForm />
-    </>
-  );
+
+  return <LoginForm />;
 }

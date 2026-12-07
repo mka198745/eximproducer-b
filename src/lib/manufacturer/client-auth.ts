@@ -37,6 +37,20 @@ function writeStorage(key: string, value: unknown) {
   }
 }
 
+/**
+ * `true` when the browser actually kept our session cookie.
+ *
+ * If a previous session cookie is present but expired, `document.cookie` no
+ * longer shows it — which is exactly the signal we need after login, so the
+ * caller can fall back to the handoff URL.
+ */
+export function hasSessionCookie() {
+  if (typeof document === "undefined") return false;
+  return document.cookie
+    .split(";")
+    .some((entry) => entry.trim().startsWith("eximera_mp_session="));
+}
+
 export function getStoredToken(): string | null {
   const stored = readStorage<StoredSession>(TOKEN_KEY);
   if (!stored?.token) return null;
