@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { publicUrl } from "@/lib/manufacturer/public-url";
+
 /**
  * Handoff catch-all.
  *
@@ -20,7 +22,13 @@ export function middleware(request: NextRequest) {
   // Already the handoff endpoint → let it run.
   if (pathname.startsWith("/api/manufacturer/auth/handoff")) return NextResponse.next();
 
-  const target = new URL("/api/manufacturer/auth/handoff", request.url);
+  /**
+   * Build the redirect on the PUBLIC origin. `request.url` carries the bind
+   * address (0.0.0.0) in standalone deployments, and redirecting a browser
+   * there yields "site temporarily unavailable".
+   */
+  const base = publicUrl("/api/manufacturer/auth/handoff", request);
+  const target = new URL(base);
   target.searchParams.set("kt", nonce);
   target.searchParams.set("next", pathname);
 

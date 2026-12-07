@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicUrl } from "@/lib/manufacturer/public-url";
 import {
   SESSION_COOKIE,
   consumeHandoffNonce,
@@ -14,17 +15,26 @@ import { createCsrfToken } from "@/lib/manufacturer/security";
  * This is a Route Handler (not a page) because cookies can only be written on a
  * real HTTP response. A single-use nonce is consumed here, the session cookie
  * is set, and the browser is sent to the panel *without* the nonce in the URL.
+ *
+ * Redirects use the public origin, never `request.url` — the server binds to
+ * 0.0.0.0, which is not a host a browser can load.
  */
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const nonce = url.searchParams.get("kt");
-  const target = url.searchParams.get("next") ?? "/uretici/panel/genel-bakis";
+  const nextPath = url.searchParams.get("next") ?? "/uretici/panel/genel-bakis";
 
-  const loginRedirect = NextResponse.redirect(new URL("/uretici/giris", url.origin));
-  if (!nonce) return loginRedirect;
+  // Only allow same-site redirect targets.
+  const target = nextPath.startsWith("/") ? nextPath : "/uretici/panel/genel-bakis";
+
+  if (!nonce) {
+    return NextResponse.redirect(publicUrl("/uretici/giris", request), 307);
+  }
 
   const claimed = consumeHandoffNonce(nonce);
-  if (!claimed) return loginRedirect;
+  if (!claimed) {
+    return NextResponse.redirect(publicUrl("/uretici/giris", request), 307);
+  }
 
   const session = createSession({
     userId: claimed.userId,
@@ -33,7 +43,7 @@ export async function GET(request: Request) {
   });
   const csrfToken = createCsrfToken();
 
-  const response = NextResponse.redirect(new URL(target, url.origin));
+  const response = NextResponse.redirect(publicUrl(target, request), 307);
   response.cookies.set(
     SESSION_COOKIE,
     session.token,
@@ -44,6 +54,7 @@ export async function GET(request: Request) {
     csrfToken,
     csrfCookieOptions(new Date(session.expiresAt), request),
   );
+  response.headers.set("Cache-Control", "no-store");
   return response;
 }
 

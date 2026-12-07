@@ -70,7 +70,7 @@ const cookieSecure =
   env("COOKIE_SECURE") ??
   (isHostedPreview || publicOrigin.startsWith("https://") ? "true" : "false");
 
-console.log(`i Public origin: ${publicOrigin} (Secure cookies: ${cookieSecure})`);
+console.log(`i Cookie scheme: ${cookieSecure === "true" ? "Secure" : "insecure-local"} (detected origin hint: ${publicOrigin})`);
 
 function fail(message) {
   console.error(`\n✖ ${message}\n`);
@@ -119,7 +119,9 @@ const child = spawn(process.execPath, [SERVER], {
     // Pin the project root so the SQLite database and storage paths stay
     // outside `.next/standalone` even though Next changes the server cwd.
     PROJECT_ROOT: ROOT,
-    PUBLIC_ORIGIN: publicOrigin,
+    // PUBLIC_ORIGIN is intentionally NOT set: the real host differs per request
+    // behind the preview proxy, and a pinned value would override detection.
+    // Only the cookie scheme is decided at boot.
     COOKIE_SECURE: cookieSecure,
     MANUFACTURER_DATABASE_PATH:
       process.env.MANUFACTURER_DATABASE_PATH ?? path.join(ROOT, "data", "eximera-manufacturer.db"),
