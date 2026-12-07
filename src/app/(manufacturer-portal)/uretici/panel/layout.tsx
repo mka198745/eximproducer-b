@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 
 import { AuthGuard } from "@/components/manufacturer/auth-guard";
 import { PortalShell } from "@/components/manufacturer/portal-shell";
 import { resolvePanelSession } from "@/lib/manufacturer/panel-access";
 import { SESSION_COOKIE } from "@/lib/manufacturer/session";
+import { describeRequest, trace } from "@/lib/manufacturer/request-log";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,18 @@ export default async function ManufacturerPanelLayout({
   const fallbackToken = cookieStore.get("eximera_mp_token")?.value ?? null;
 
   const { session } = await resolvePanelSession(fallbackToken);
+
+  // Why did the guard pass or fail? The preview proxy rewrites Host, so this
+  // trace is the only reliable record of what the browser actually sent.
+  trace({
+    tag: session ? "panel.session.ok" : "panel.session.missing",
+    path: "panel-layout",
+    detail: {
+      ...describeRequest(await headers()),
+      hasSessionCookie: Boolean(cookieStore.get(SESSION_COOKIE)?.value),
+      hasTokenCookie: Boolean(fallbackToken),
+    },
+  });
 
   if (!session) {
     // Keep the requested page so sign-in can return the user there.

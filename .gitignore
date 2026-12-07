@@ -21,3 +21,4 @@ data/pg/
 
 # Python virtualenv used to host the embedded PostgreSQL server
 .venv/
+data/*.log

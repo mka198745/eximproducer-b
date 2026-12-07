@@ -157,6 +157,27 @@ analizine karşı). Ham şifre hiçbir yere yazılmaz.
 olarak `/uretici/giris?next=…` adresine gider. Token varsa panel render olur ve
 `authFetch()` her isteğe `Authorization: Bearer` + `X-Auth-Token` ekler.
 
+### Tanı: /api/manufacturer/auth/trace
+
+Önizleme proxy'si `Host` ve `x-forwarded-proto` başlıklarını yeniden yazdığı için
+sunucu, tarayıcının gerçekte hangi şemayla geldiğini kendi başına bilemez. Giriş
+sorunlarını tahminle değil ölçümle çözmek için tanı ucu eklendi:
+
+```
+GET  /api/manufacturer/auth/trace    → son 80 olay + bu isteğin taşıma bilgileri
+POST /api/manufacturer/auth/trace    → kaydı temizler
+```
+
+Kaydedilenler (çerez **değerleri asla** yazılmaz, yalnız adları):
+
+- `secureCookies` — `Secure` bayrağı veriliyor mu (çerez düşmesinin ana nedeni)
+- `origin` / `xfp` / `host` — proxy'nin ne gönderdiği
+- `fetchSite` / `fetchMode` / `fetchDest` — istek üçüncü taraf iframe'den mi geliyor
+- `cookies` — tarayıcının geri gönderdiği çerez **adları**
+- `login.ok` ve `panel.session.ok|missing` olayları
+
+Kayıt dosyası: `data/auth-trace.log` (git'te tutulmaz).
+
 ## Kimlik doğrulama mimarisi (v2)
 
 ### Çerez görünürlüğü ve giriş akışı

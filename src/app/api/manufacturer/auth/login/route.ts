@@ -18,6 +18,7 @@ import {
 } from "@/lib/manufacturer/session";
 import { cookies } from "next/headers";
 import { enforceRequestRateLimit } from "@/lib/manufacturer/rate-limit";
+import { describeRequest, trace } from "@/lib/manufacturer/request-log";
 
 export async function POST(request: Request) {
   return withApiErrors(async () => {
@@ -27,6 +28,8 @@ export async function POST(request: Request) {
     enforceRequestRateLimit(request, "auth.login", input.email, 10, 15 * 60 * 1000);
 
     const result = loginManufacturer(input, request);
+    // Record the transport facts of a real browser attempt (no secrets).
+    trace({ tag: "login.ok", path: "/api/manufacturer/auth/login", detail: describeRequest(request) });
     const csrfToken = createCsrfToken();
     const handoff = mintHandoffNonce({
       userId: result.userId,
