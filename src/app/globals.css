@@ -1,0 +1,49 @@
+@import "tailwindcss";
+
+:root {
+  --eximera-navy: #0b1f3a;
+  --eximera-blue: #1f5eff;
+  --eximera-silver: #bfc5ce;
+  --eximera-green: #00a86b;
+  --eximera-background: #f5f7fa;
+  --eximera-text: #172033;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  min-height: 100vh;
+}
+
+button, a, input, select, textarea {
+  -webkit-tap-highlight-color: transparent;
+}
+
+::selection {
+  background: rgba(31, 94, 255, 0.18);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #bfc5ce transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: #bfc5ce;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}

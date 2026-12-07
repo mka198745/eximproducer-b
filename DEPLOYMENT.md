@@ -1,0 +1,119 @@
+# EXIMERA Manufacturer Portal — Deployment
+
+Bu depo, EXIMERA üretici portalının (FAZ 1) çalışır production kurulumudur.
+Bu doküman sistemin nasıl ayağa kaldırıldığını ve doğrulandığını açıklar.
+
+## Mimari
+
+| Katman | Teknoloji | Konum |
+|---|---|---|
+| Portal uygulaması | Next.js 16.4.6 (App Router, standalone) | `src/` |
+| Üretici veritabanı | SQLite (better-sqlite3) + Drizzle ORM | `data/eximera-manufacturer.db` |
+| Merkezi CORE veritabanı | PostgreSQL 16 (gömülü, `pgserver`) | `data/pg` → `127.0.0.1:55432/app_db` |
+| Belge depolama | Dosya sistemi | `storage/manufacturer/…` |
+
+Portal veritabanı CORE'dan bağımsızdır (bilinçli mimari karar, bkz. `docs/FAZ-0-ANALIZ.md`).
+CORE PostgreSQL'e yalnızca `/api/health` bağlanır.
+
+## Gereksinimler
+
+- Node.js ≥ 20 (bu kurulumda 22.22.3 ile test edildi)
+- Python 3 (yalnızca gömülü PostgreSQL ikili dosyalarını sağlamak için)
+
+Sistem PostgreSQL'i veya root yetkisi olmayan ortamlar için gömülü PostgreSQL
+kullanılır; ikili dosyalar `pgserver` Python paketinden gelir.
+
+## Tek komutla ayağa kaldırma
+
+```bash
+npm install                       # bağımlılıklar (better-sqlite3 prebuild ile gelir)
+python3 -m venv .venv             # yalnızca ilk kurulumda
+.venv/bin/pip install pgserver     # yalnızca ilk kurulumda
+cp .env.example .env.local         # değerleri ortama göre düzenleyin
+npm run deploy                     # CORE PostgreSQL + build + sunucu
+```
+
+`npm run deploy` şunları yapar:
+
+1. `scripts/postgres.mjs ensure-db` → gömülü PostgreSQL'i ve `app_db`'yi hazırlar
+2. `next build` → standalone production çıktısı üretir
+3. `scripts/start.mjs` → ortam değişkenlerini yükler, statik varlıkları kopyalar ve
+   `.next/standalone/server.js` ile `0.0.0.0:3000` üzerinde servis eder
+
+## Ortam değişkenleri
+
+| Değişken | Zorunlu | Açıklama |
+|---|---|---|
+| `MANUFACTURER_DATABASE_PATH` | Hayır | SQLite dosyası (varsayılan `./data/eximera-manufacturer.db`) |
+| `DATABASE_URL` | Hayır | CORE PostgreSQL bağlantısı. Boşsa portal çalışır; `/api/health` `not_configured` döner |
+| `PORT` | Hayır | Varsayılan `3000` |
+| `NODE_ENV` | — | Production'da `production` (oturum cookie'leri `Secure` olur) |
+
+`DATABASE_URL` **zorunlu değildir**: `next build` ve tüm portal akışları CORE olmadan
+da çalışır (bu, orijinal sürümde deploy'u kıran hataydı).
+
+## Operasyon komutları
+
+```bash
+npm start          # mevcut build'i servis et (CORE PG'yi de ayağa kaldırır)
+npm run dev        # geliştirme sunucusu (0.0.0.0:3000)
+npm run build      # standalone production build
+npm run db:status  # CORE PostgreSQL durumu
+npm run db:start   # CORE PostgreSQL + app_db
+npm run db:stop    # CORE PostgreSQL'i durdur
+npm run db:reset   # portal SQLite'ını sıfırla (sonraki istekte yeniden kurulur)
+npm run typecheck  # tsc --noEmit
+npm run lint       # eslint
+```
+
+## Sağlık uç noktaları
+
+```
+GET /api/health               → CORE PostgreSQL durumu
+GET /api/manufacturer/health  → SQLite: WAL, foreign_keys, migration sürümü
+```
+
+Örnek:
+
+```json
+{"ok":true,"portal":"manufacturer","core":{"configured":true,"connected":true,"status":"ok"}}
+{"ok":true,"portal":"manufacturer","database":{"connected":true,"file":"eximera-manufacturer.db","journalMode":"wal","foreignKeys":true,"migrationVersion":1}}
+```
+
+## İlk kullanım
+
+1. `http://<host>:3000/` → tanıtım sayfası
+2. `Başvuru oluştur` (`/uretici/kayit`) → ilk üretici + organizasyon + owner üyeliği oluşur
+3. `/uretici/giris` → panele giriş
+4. Panelden davet göndererek ek roller (Production Manager vb.) atanır
+
+Veritabanı boşken ilk istekte migration `1 — manufacturer_foundation` otomatik
+uygulanır ve 9 sistem rolü + 46 izin seed edilir.
+
+## Doğrulanan testler
+
+Aşağıdakiler çalışan sistem üzerinde uçtan uca doğrulandı:
+
+| Test | Sonuç |
+|---|---|
+| `npm run build` (production) | Başarılı, tüm route'lar üretildi |
+| `/api/health`, `/api/manufacturer/health` | 200, migration v1, WAL + foreign keys |
+| Üretici kaydı | 201, organizasyon/profil/owner üyeliği oluştu |
+| Giriş / oturum | 200, kullanıcı + organizasyon + 46 izin döndü |
+| CSRF'siz mutasyon | 403 `CSRF_VALIDATION_FAILED` |
+| CSRF'li profil güncelleme | 200 |
+| Production Manager daveti + kabulü | Başarılı, doğru organizasyon/rol |
+| RBAC kısıtı (PM) | `audit.read`, `users.read` → 403 |
+| Çoklu kiracı izolasyonu | İkinci org yalnızca kendi verisini gördü; cross-tenant PATCH → 404 |
+| Oturumsuz panel erişimi | 307 → `/uretici/giris` |
+| Cross-site POST / non-JSON gövde | 403 / 415 |
+| Preview proxy (özel host + `x-forwarded-*`) | 200, same-origin mutasyon kabul edildi |
+| Statik varlıklar (CSS) | 200 |
+
+## Notlar
+
+- `data/pg`, `data/*.db*, .venv` sürüm kontrolüne dahil edilmez (çalışma zamanı verisi).
+- Deploy edilen sunucuda oturum cookie'leri `Secure` olduğundan HTTPS üzerinden
+  erişilmelidir; `127.0.0.1` üzerinde curl ile test ederken cookie'ler elle taşınmalıdır.
+- Üretimde gerçek PostgreSQL kullanılacaksa yalnızca `DATABASE_URL` verilmesi yeterlidir;
+  gömülü sunucu adımı atlanabilir.

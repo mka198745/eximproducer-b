@@ -1,0 +1,23 @@
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# Manufacturer portal private runtime data
+data/*.db
+data/*.db-shm
+data/*.db-wal
+storage/manufacturer/**
+!storage/manufacturer/.gitkeep
+!storage/manufacturer/**/
+
+.env
+.env.*
+!.env.example
+
+# Embedded PostgreSQL data directory (local deployment runtime)
+data/pg/
+
+# Python virtualenv used to host the embedded PostgreSQL server
+.venv/
