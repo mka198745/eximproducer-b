@@ -73,12 +73,24 @@ type HeaderSource = {
 export function describeRequest(
   source: Request | HeaderSource | { get(name: string): string | null },
 ) {
-  const h = "headers" in source ? source.headers : source;
-  const cookieHeader = h.get("cookie") ?? "";
-  const cookieNames = cookieHeader
+  // `headers()` returns a proxied object in Next.js; destructuring `get` or
+  // relying on `this` throws "j.get is not a function". Always call through a
+  // plain function bound to the original object.
+  const raw = "headers" in source ? source.headers : source;
+  const read = (name: string): string | null => {
+    try {
+      const fn = raw.get;
+      return typeof fn === "function" ? fn.call(raw, name) : null;
+    } catch {
+      return null;
+    }
+  };
+  const h = { get: read };
+
+  const cookieNames = (read("cookie") ?? "")
     .split(";")
     .map((part) => part.split("=")[0]?.trim())
-    .filter(Boolean);
+    .filter((name): name is string => Boolean(name));
 
   return {
     host: h.get("host") ?? null,
