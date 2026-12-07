@@ -7,6 +7,9 @@ import {
   csrfCookieOptions,
   getRequestSession,
   isSecureRequest,
+  SESSION_HINT_COOKIE,
+  SESSION_HINT_VALUE,
+  hintCookieOptions,
   sessionCookieOptions,
 } from "@/lib/manufacturer/session";
 import { checkHandoffSchema } from "@/lib/manufacturer/validation";
@@ -50,12 +53,18 @@ export async function POST(request: Request) {
       SESSION_COOKIE,
       session.token,
       sessionCookieOptions(new Date(session.expiresAt), request),
-    );
+    )
     response.cookies.set(
       "eximera_mp_csrf",
       csrfToken,
       csrfCookieOptions(new Date(session.expiresAt), request),
     );
+      // Readable marker (holds no secret) so the UI can detect a dropped cookie.
+      response.cookies.set(
+        SESSION_HINT_COOKIE,
+        SESSION_HINT_VALUE,
+        hintCookieOptions(new Date(session.expiresAt), request),
+      );
     return response;
   });
 }

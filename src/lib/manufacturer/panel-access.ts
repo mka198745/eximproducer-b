@@ -1,54 +1,25 @@
-import { cookies } from "next/headers";
-import {
-  SESSION_COOKIE,
-  consumeHandoffNonce,
-  createSession,
-  csrfCookieOptions,
-  getCurrentSession,
-  sessionCookieOptions,
-  type TenantContext,
-} from "./session";
-import { createCsrfToken } from "./security";
+import { getCurrentSession, type TenantContext } from "./session";
 
 /**
- * Server-side guard + handoff claim for the panel.
+ * Panel guard.
  *
- * This is the load-bearing piece of the reference architecture: the guarded
- * page itself consumes the single-use `?kt=` nonce and writes a real cookie
- * session. No client-side bridge is involved, so there is nothing to loop,
- * hang or silently fail — the next request simply arrives with a cookie.
+ * Session resolution is cookie-first and has NO side effects. The `?kt=`
+ * handoff is handled entirely by `src/middleware.ts` → the handoff Route
+ * Handler, which is the only place allowed to write cookies.
+ *
+ * Writing cookies from here previously looked convenient but is invalid: Next.js
+ * forbids `cookies().set()` inside a Server Component, so any code path that
+ * tried it failed at render time. Keeping this function pure removes that
+ * failure mode entirely.
  */
-export async function resolvePanelSession(
-  handoffNonce?: string | null,
-): Promise<{ session: TenantContext | null; claimed: boolean }> {
-  const existing = await getCurrentSession();
-  if (existing) return { session: existing, claimed: false };
-
-  if (!handoffNonce) return { session: null, claimed: false };
-
-  const claimed = consumeHandoffNonce(handoffNonce);
-  if (!claimed) return { session: null, claimed: false };
-
-  const created = createSession({
-    userId: claimed.userId,
-    organizationId: claimed.organizationId,
-  });
-
-  // A Server Component cannot set cookies on the response it is rendering,
-  // but `cookies()` writes are allowed in Server Actions / Route Handlers.
-  // The panel layout therefore redirects to the same URL after writing, and
-  // the following request carries the cookie.
-  const cookieStore = await cookies();
-  cookieStore.set(
-    SESSION_COOKIE,
-    created.token,
-    sessionCookieOptions(new Date(created.expiresAt)),
-  );
-
+export async function resolvePanelSession(): Promise<{
+  session: TenantContext | null;
+  claimed: boolean;
+}> {
   const session = await getCurrentSession();
-  return { session, claimed: Boolean(session) };
+  return { session, claimed: false };
 }
 
-/** Mints the nonce used by `?kt=` and returns the full guarded URL. */
+/** Re-exported for callers that still build handoff URLs server-side. */
 export { mintHandoffNonce } from "./session";
-export { createCsrfToken };
+export { createCsrfToken } from "./security";

@@ -91,7 +91,6 @@ function PasswordInput({
 }
 
 export function LoginForm() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -114,10 +113,17 @@ export function LoginForm() {
       rememberAuthPayload(result);
 
       /**
-       * Cookie-capability check. When the browser has refused our session
-       * cookie, navigating to the panel would bounce straight back here. In
-       * that case we follow the single-use handoff URL instead, which lets the
-       * guarded page claim a real cookie session server-side.
+       * Navigation must be a FULL page load, never `router.push`.
+       *
+       * The panel is a Server Component guarded by a cookie read. A client-side
+       * transition fetches the RSC payload, and a redirect response (or a route
+       * handler returning HTML) makes that payload invalid — which is what made
+       * sign-in appear broken. `window.location.assign` guarantees the browser
+       * issues a real document request that carries the new cookie.
+       *
+       * If the marker cookie is missing the browser dropped our cookies
+       * (third-party iframe). Following the single-use handoff URL makes the
+       * handoff Route Handler write a fresh session before the panel loads.
        */
       const cookieAccepted = hasSessionCookie();
       const target =
@@ -125,8 +131,8 @@ export function LoginForm() {
           ? result.handoffPath
           : "/uretici/panel/genel-bakis";
 
-      router.push(target);
-      router.refresh();
+      window.location.assign(target);
+      return;
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Giriş yapılamadı.");
     } finally {

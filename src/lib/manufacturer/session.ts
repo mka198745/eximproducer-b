@@ -142,6 +142,36 @@ export function sessionCookieOptions(expiresAt: Date, request?: Request) {
   };
 }
 
+/**
+ * Non-secret companion of the session cookie.
+ *
+ * The session cookie is `HttpOnly`, so client code cannot see it — yet the UI
+ * legitimately needs to know "do I look logged in?" to decide whether to
+ * navigate to the panel or use a cookie-blocked fallback. Exposing the session
+ * token to JavaScript just to answer that question would defeat `HttpOnly`.
+ *
+ * This cookie carries no credential (a constant string), so it is readable by
+ * JS on purpose. It is deliberately NOT `Partitioned`: the session cookie may
+ * be dropped by a partitioned third-party context while this marker survives,
+ * which tells the server "the browser is authenticated but lost the session" —
+ * the exact condition the handoff exists for.
+ */
+export const SESSION_HINT_COOKIE = "eximera_mp_auth";
+export const SESSION_HINT_VALUE = "1";
+
+export function hintCookieOptions(expiresAt: Date, request?: Request) {
+  const secure = isSecureRequest(request);
+  return {
+    httpOnly: false,
+    secure,
+    sameSite: secure ? ("none" as const) : ("lax" as const),
+    partitioned: false,
+    path: "/",
+    expires: expiresAt,
+    maxAge: Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 1000)),
+  };
+}
+
 export function csrfCookieOptions(expiresAt: Date, request?: Request) {
   const secure = isSecureRequest(request);
   return {

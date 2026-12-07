@@ -5,6 +5,9 @@ import {
   consumeHandoffNonce,
   createSession,
   csrfCookieOptions,
+  SESSION_HINT_COOKIE,
+  SESSION_HINT_VALUE,
+  hintCookieOptions,
   sessionCookieOptions,
 } from "@/lib/manufacturer/session";
 import { createCsrfToken } from "@/lib/manufacturer/security";
@@ -48,12 +51,18 @@ export async function GET(request: Request) {
     SESSION_COOKIE,
     session.token,
     sessionCookieOptions(new Date(session.expiresAt), request),
-  );
+  )
   response.cookies.set(
     "eximera_mp_csrf",
     csrfToken,
     csrfCookieOptions(new Date(session.expiresAt), request),
   );
+    // Readable marker (holds no secret) so the UI can detect a dropped cookie.
+    response.cookies.set(
+      SESSION_HINT_COOKIE,
+      SESSION_HINT_VALUE,
+      hintCookieOptions(new Date(session.expiresAt), request),
+    );
   response.headers.set("Cache-Control", "no-store");
   return response;
 }

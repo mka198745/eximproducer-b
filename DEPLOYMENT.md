@@ -120,6 +120,31 @@ Aşağıdakiler çalışan sistem üzerinde uçtan uca doğrulandı:
 
 ## Kimlik doğrulama mimarisi (v2)
 
+### Çerez görünürlüğü ve giriş akışı
+
+Oturum çerezi (`eximera_mp_session`) `HttpOnly`'dir: JavaScript onu **okuyamaz**.
+Bu yüzden "çerez kabul edildi mi?" sorusu `document.cookie` ile
+cevaplanamaz — öyle yapıldığında her başarılı giriş "çerez düştü" sanılıp
+handoff'a sapıyor, handoff Route Handler'ı tarayıcı gezinmesinde HTML/redirect
+döndürdüğü için giriş bozuk görünüyordu.
+
+Çözüm, sır içermeyen ikinci bir çerezdir:
+
+| Çerez | Amaç | Bayraklar |
+|---|---|---|
+| `eximera_mp_session` | gerçek oturum token'ı | `HttpOnly`, `Secure`, `SameSite=None`, `Partitioned` |
+| `eximera_mp_csrf` | double-submit CSRF | `HttpOnly`, `Secure`, `SameSite=None`, `Partitioned` |
+| `eximera_mp_auth` | "giriş yapıldı" işareti (JS okur) | `Secure`, `SameSite=None`, **HttpOnly değil**, **Partitioned değil** |
+
+İşaret çerezi `Partitioned` **değildir**, böylece üçüncü taraf iframe'de oturum
+çerezi düşse bile hayatta kalır ve sunucuya "tarayıcı kimliği doğrulandı ama
+oturumu kaybetti" bilgisini verir — handoff tam bu durum için vardır.
+
+Giriş sonrası gezinme **her zaman tam sayfa** yapılır (`window.location.assign`).
+`router.push` ile yapılan istemci geçişi RSC yükü bekler; redirect veya HTML
+dönen bir yanıt bu yükü geçersiz kılar.
+
+
 Giriş sistemi, barındırılan önizleme/iframe ortamlarında çerez engellendiğinde de
 çalışacak şekilde yeniden kuruldu.
 

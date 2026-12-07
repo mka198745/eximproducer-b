@@ -2,6 +2,7 @@ import { apiOk, withApiErrors } from "@/lib/manufacturer/http";
 import { assertCsrf, assertSafeMutation } from "@/lib/manufacturer/security";
 import {
   SESSION_COOKIE,
+  SESSION_HINT_COOKIE,
   getRequestSession,
   getSessionTokenFromRequest,
   isSecureRequest,
@@ -50,6 +51,8 @@ export async function POST(request: Request) {
       maxAge: 0,
     };
     response.cookies.set(SESSION_COOKIE, "", cleared);
+    // The marker is readable by JS, so it must be cleared explicitly.
+    response.cookies.set(SESSION_HINT_COOKIE, "", { ...cleared, httpOnly: false });
     response.cookies.set("eximera_mp_csrf", "", cleared);
     return response;
   });

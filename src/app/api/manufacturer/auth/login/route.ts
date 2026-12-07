@@ -11,6 +11,9 @@ import {
   SESSION_COOKIE,
   csrfCookieOptions,
   mintHandoffNonce,
+  SESSION_HINT_COOKIE,
+  SESSION_HINT_VALUE,
+  hintCookieOptions,
   sessionCookieOptions,
 } from "@/lib/manufacturer/session";
 import { cookies } from "next/headers";
@@ -51,12 +54,18 @@ export async function POST(request: Request) {
       SESSION_COOKIE,
       result.session.token,
       sessionCookieOptions(new Date(result.session.expiresAt), request),
-    );
+    )
     response.cookies.set(
       "eximera_mp_csrf",
       csrfToken,
       csrfCookieOptions(new Date(result.session.expiresAt), request),
     );
+      // Readable marker (holds no secret) so the UI can detect a dropped cookie.
+      response.cookies.set(
+        SESSION_HINT_COOKIE,
+        SESSION_HINT_VALUE,
+        hintCookieOptions(new Date(result.session.expiresAt), request),
+      );
     return response;
   });
 }

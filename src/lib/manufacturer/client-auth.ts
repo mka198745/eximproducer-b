@@ -38,17 +38,21 @@ function writeStorage(key: string, value: unknown) {
 }
 
 /**
- * `true` when the browser actually kept our session cookie.
+ * `true` when the browser kept our login marker cookie.
  *
- * If a previous session cookie is present but expired, `document.cookie` no
- * longer shows it — which is exactly the signal we need after login, so the
- * caller can fall back to the handoff URL.
+ * The session cookie is `HttpOnly` by design, so JavaScript cannot see it —
+ * checking `document.cookie` for `eximera_mp_session` always returns false and
+ * would mark every successful login as "cookie dropped". The server therefore
+ * sets a companion cookie (`eximera_mp_auth`) that holds no secret and is
+ * readable on purpose. It is also NOT `Partitioned`, so it survives in contexts
+ * where the partitioned session cookie is discarded — exactly the case we need
+ * to detect.
  */
 export function hasSessionCookie() {
   if (typeof document === "undefined") return false;
   return document.cookie
     .split(";")
-    .some((entry) => entry.trim().startsWith("eximera_mp_session="));
+    .some((entry) => entry.trim().startsWith("eximera_mp_auth="));
 }
 
 export function getStoredToken(): string | null {
