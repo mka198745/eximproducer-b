@@ -16,7 +16,8 @@
     "db:status": "node scripts/postgres.mjs status",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "db:reset": "node scripts/reset-db.mjs"
+    "db:reset": "node scripts/reset-db.mjs",
+    "demo:seed": "node scripts/seed-demo.mjs"
   },
   "dependencies": {
     "@types/better-sqlite3": "^9.6.0",
