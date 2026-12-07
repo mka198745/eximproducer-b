@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Suspense } from "react";
 import { Loader2 } from "lucide-react";
 import { PortalShell } from "@/components/manufacturer/portal-shell";
-import { SessionBridge } from "@/components/manufacturer/session-bridge";
+import { SessionBridge, SessionWatchdog } from "@/components/manufacturer/session-bridge";
 import { getCurrentSession } from "@/lib/manufacturer/session";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +34,7 @@ export default async function ManufacturerPanelLayout({
           <div className="flex flex-col items-center gap-3 text-slate-500">
             <Loader2 className="h-6 w-6 animate-spin text-[#1F5EFF]" />
             <p className="text-sm">Oturum doğrulanıyor…</p>
+            <SessionWatchdog />
           </div>
         </div>
       </div>

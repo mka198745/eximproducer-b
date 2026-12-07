@@ -34,13 +34,32 @@ const HOSTNAME = process.env.HOSTNAME ?? "0.0.0.0";
  * a PUBLIC_ORIGIN / APP_BASE_URL wins, then the hosting-provided addresses
  * (E2B preview sets E2B_PUBLIC_ORIGIN / E2B_SANDBOX_URL, all HTTPS).
  */
+const env = (name) => {
+  const value = process.env[name];
+  return value && value.trim() ? value.trim() : undefined;
+};
+
 const declaredOrigin =
-  process.env.PUBLIC_ORIGIN ?? process.env.APP_BASE_URL ?? process.env.E2B_PUBLIC_ORIGIN ?? "";
+  env("PUBLIC_ORIGIN") ?? env("APP_BASE_URL") ?? env("E2B_PUBLIC_ORIGIN") ?? "";
+
+/**
+ * Ports published by the hosting platform are exposed over HTTPS only. Treating
+ * a published port as plain-HTTP localhost produced non-Secure cookies in the
+ * preview, the browser discarded them, and the panel stayed on
+ * "Oturum doğrulanıyor" forever.
+ */
+const isHostedPreview = Boolean(
+  process.env.E2B_SANDBOX_ID ||
+    process.env.E2B_PUBLIC_ORIGIN ||
+    process.env.E2B_SANDBOX_URL ||
+    process.env.VERCEL_URL ||
+    process.env.ARENA_SANDBOX_ID,
+);
 
 const hostingOrigin = [
-  process.env.E2B_PUBLIC_ORIGIN,
-  process.env.E2B_SANDBOX_URL,
-  process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : undefined,
+  env("E2B_PUBLIC_ORIGIN"),
+  env("E2B_SANDBOX_URL"),
+  env("VERCEL_URL") ? `https://${env("VERCEL_URL")}` : undefined,
 ].find(Boolean);
 
 const publicOrigin =
@@ -48,7 +67,8 @@ const publicOrigin =
   (hostingOrigin ? hostingOrigin.replace(/^http:\/\//, "https://") : `http://localhost:${PORT}`);
 
 const cookieSecure =
-  process.env.COOKIE_SECURE ?? (publicOrigin.startsWith("https://") ? "true" : "false");
+  env("COOKIE_SECURE") ??
+  (isHostedPreview || publicOrigin.startsWith("https://") ? "true" : "false");
 
 console.log(`i Public origin: ${publicOrigin} (Secure cookies: ${cookieSecure})`);
 

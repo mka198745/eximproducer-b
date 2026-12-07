@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/manufacturer/auth-forms";
-import { LoginBridge } from "@/components/manufacturer/login-bridge";
+import { CookieWarning, LoginBridge } from "@/components/manufacturer/login-bridge";
 import { getCurrentSession } from "@/lib/manufacturer/session";
 
 export const metadata: Metadata = {
@@ -16,6 +16,7 @@ export default async function ManufacturerLoginPage() {
   return (
     <>
       <LoginBridge />
+      <CookieWarning />
       <LoginForm />
     </>
   );

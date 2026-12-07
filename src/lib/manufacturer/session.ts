@@ -57,9 +57,25 @@ type CreateSessionInput = {
  * (CHIPS) whenever the request is served over HTTPS, and fall back to `Lax`
  * on plain-HTTP localhost where `Secure` cookies are not accepted.
  */
+function readEnv(name: string) {
+  const value = process.env[name];
+  return value && value.trim() ? value.trim() : undefined;
+}
+
 export function isSecureRequest(_request?: Request) {
-  if (process.env.COOKIE_SECURE === "true") return true;
-  if (process.env.COOKIE_SECURE === "false") return false;
+  const override = readEnv("COOKIE_SECURE");
+  if (override === "true") return true;
+  if (override === "false") return false;
+
+  // A hosted sandbox/preview is always served over HTTPS.
+  if (
+    readEnv("E2B_SANDBOX_ID") ||
+    readEnv("E2B_PUBLIC_ORIGIN") ||
+    readEnv("E2B_SANDBOX_URL") ||
+    readEnv("ARENA_SANDBOX_ID")
+  ) {
+    return true;
+  }
 
   /**
    * NOTE: do NOT derive this from request headers.
@@ -72,7 +88,7 @@ export function isSecureRequest(_request?: Request) {
    * The deployment therefore declares its scheme explicitly. `npm start`
    * passes PUBLIC_ORIGIN/https automatically (see scripts/start.mjs).
    */
-  const publicOrigin = process.env.PUBLIC_ORIGIN ?? process.env.APP_BASE_URL ?? "";
+  const publicOrigin = readEnv("PUBLIC_ORIGIN") ?? readEnv("APP_BASE_URL") ?? "";
   if (publicOrigin.startsWith("https://")) return true;
   if (publicOrigin.startsWith("http://localhost") || publicOrigin.startsWith("http://127.0.0.1")) {
     return false;
