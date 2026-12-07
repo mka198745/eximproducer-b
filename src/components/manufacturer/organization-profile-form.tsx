@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { AlertCircle, CheckCircle2, Loader2, Save } from "lucide-react";
 import { Button, Card, Input, Textarea } from "@/components/manufacturer/ui";
+import { authFetch } from "@/lib/manufacturer/client-auth";
 
 type OrganizationProfile = {
   organization: {
@@ -70,12 +71,12 @@ export function OrganizationProfileForm({ initialData }: { initialData: Organiza
     setSuccess(null);
 
     try {
-      const sessionResponse = await fetch("/api/manufacturer/auth/session");
+      const { response: sessionResponse } = await authFetch("/api/manufacturer/auth/session");
       const sessionPayload = await sessionResponse.json();
       const csrfToken = sessionPayload.data?.csrfToken;
       if (!csrfToken) throw new Error("Oturum doğrulanamadı. Lütfen tekrar giriş yapın.");
 
-      const response = await fetch("/api/manufacturer/organization", {
+      const { response } = await authFetch("/api/manufacturer/organization", {
         method: "PATCH",
         headers: {
           "content-type": "application/json",

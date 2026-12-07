@@ -61,6 +61,8 @@ export const users = sqliteTable(
     fullName: text("full_name").notNull(),
     status: text("status").notNull().default("active"),
     lastLoginAt: integer("last_login_at"),
+    failedLoginCount: integer("failed_login_count").notNull().default(0),
+    lockedUntil: integer("locked_until"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -160,11 +162,36 @@ export const userSessions = sqliteTable(
     userAgent: text("user_agent"),
     createdAt: createdAt(),
     lastSeenAt: integer("last_seen_at"),
+    revokedAt: integer("revoked_at"),
   },
   (table) => [
     uniqueIndex("user_sessions_token_hash_unique").on(table.tokenHash),
     index("user_sessions_user_idx").on(table.userId),
     index("user_sessions_expires_idx").on(table.expiresAt),
+  ],
+);
+
+export const authNonces = sqliteTable(
+  "auth_nonces",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    jti: text("jti").notNull(),
+    purpose: text("purpose").notNull().default("handoff"),
+    expiresAt: integer("expires_at").notNull(),
+    consumedAt: integer("consumed_at"),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex("auth_nonces_jti_unique").on(table.jti),
+    index("auth_nonces_expires_idx").on(table.expiresAt),
   ],
 );
 

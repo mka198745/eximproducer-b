@@ -1,9 +1,10 @@
-import { and, eq, gt, lt } from "drizzle-orm";
+import { and, eq, gt, isNull, lt } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getManufacturerDb } from "@/lib/manufacturer-db";
 import {
   auditLogs,
+  authNonces,
   organizationUsers,
   organizations,
   permissions,
@@ -48,21 +49,42 @@ type CreateSessionInput = {
   request?: Request;
 };
 
+/**
+ * Cookies must survive being framed by another origin (the hosted preview /
+ * EXIMERA console). `SameSite=Strict` makes the browser drop the cookie on
+ * cross-site navigations, which silently logs the user out right after a
+ * successful login. We therefore use `SameSite=None; Secure; Partitioned`
+ * (CHIPS) whenever the request is served over HTTPS, and fall back to `Lax`
+ * on plain-HTTP localhost where `Secure` cookies are not accepted.
+ */
+function isSecureRequest() {
+  if (process.env.COOKIE_SECURE === "true") return true;
+  if (process.env.COOKIE_SECURE === "false") return false;
+  if (process.env.NODE_ENV !== "production") return false;
+
+  const baseUrl = process.env.APP_BASE_URL ?? "";
+  return baseUrl.startsWith("https://");
+}
+
 export function sessionCookieOptions(expiresAt: Date) {
+  const secure = isSecureRequest();
   return {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "strict" as const,
+    secure,
+    sameSite: secure ? ("none" as const) : ("lax" as const),
+    partitioned: secure,
     path: "/",
     expires: expiresAt,
   };
 }
 
 export function csrfCookieOptions(expiresAt: Date) {
+  const secure = isSecureRequest();
   return {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "strict" as const,
+    secure,
+    sameSite: secure ? ("none" as const) : ("lax" as const),
+    partitioned: secure,
     path: "/",
     expires: expiresAt,
   };
@@ -83,8 +105,29 @@ function parseCookieHeader(request: Request, name: string) {
   return null;
 }
 
+/**
+ * Identity carrier chain: cookie first, then `Authorization: Bearer`, then
+ * `X-Auth-Token`. The header carriers keep the session alive where cookies are
+ * blocked (cross-site iframe previews, third-party cookie restrictions).
+ */
 export function getSessionTokenFromRequest(request: Request) {
-  return parseCookieHeader(request, SESSION_COOKIE);
+  const cookieToken = parseCookieHeader(request, SESSION_COOKIE);
+  if (cookieToken) return cookieToken;
+
+  const authorization = request.headers.get("authorization");
+  if (authorization?.toLowerCase().startsWith("bearer ")) {
+    const bearer = authorization.slice(7).trim();
+    if (bearer) return bearer;
+  }
+
+  const headerToken = request.headers.get("x-auth-token");
+  if (headerToken?.trim()) return headerToken.trim();
+
+  return null;
+}
+
+export function getRequestToken(request: Request) {
+  return getSessionTokenFromRequest(request);
 }
 
 export function createSession(input: CreateSessionInput) {
@@ -94,7 +137,11 @@ export function createSession(input: CreateSessionInput) {
   const expiresAt = now + SESSION_DURATION_MS;
   const metadata = getRequestMetadata(input.request);
 
-  db.delete(userSessions).where(lt(userSessions.expiresAt, now)).run();
+  // Drop only stale rows; revoked-but-unexpired rows are kept for auditing.
+  db.delete(userSessions)
+    .where(and(lt(userSessions.expiresAt, now), isNull(userSessions.revokedAt)))
+    .run();
+  db.delete(userSessions).where(lt(userSessions.expiresAt, now - SESSION_DURATION_MS)).run();
   db.insert(userSessions)
     .values({
       id: crypto.randomUUID(),
@@ -149,6 +196,7 @@ export async function getSessionByToken(token: string | null | undefined) {
       and(
         eq(userSessions.tokenHash, hashToken(token)),
         gt(userSessions.expiresAt, now),
+        isNull(userSessions.revokedAt),
         eq(users.status, "active"),
         eq(organizationUsers.status, "active"),
         eq(organizations.status, "active"),
@@ -233,25 +281,105 @@ export async function requirePagePermission(permission?: string) {
   return session;
 }
 
-export function destroySessionByToken(token: string | null) {
-  if (!token) return;
+export function revokeSessionByToken(token: string | null) {
+  if (!token) return false;
   const db = getManufacturerDb();
-  db.delete(userSessions).where(eq(userSessions.tokenHash, hashToken(token))).run();
+  const result = db
+    .update(userSessions)
+    .set({ revokedAt: Date.now() })
+    .where(eq(userSessions.tokenHash, hashToken(token)))
+    .run();
+  return result.changes > 0;
+}
+
+/** Kept for backwards compatibility: logout now revokes instead of deleting. */
+export function destroySessionByToken(token: string | null) {
+  revokeSessionByToken(token);
 }
 
 export function revokeSession(context: TenantContext, sessionId: string) {
   const db = getManufacturerDb();
   const result = db
-    .delete(userSessions)
+    .update(userSessions)
+    .set({ revokedAt: Date.now() })
     .where(
       and(
         eq(userSessions.id, sessionId),
         eq(userSessions.userId, context.userId),
         eq(userSessions.organizationId, context.organizationId),
+        isNull(userSessions.revokedAt),
       ),
     )
     .run();
   return result.changes > 0;
+}
+
+// ───────────────────────── Handoff nonces ─────────────────────────
+// A short-lived, single-use token that lets a guarded page be reached when the
+// session cookie cannot be delivered (iframe + third-party cookie blocking).
+// Only the sha256 digest is stored; the raw nonce travels once as `?kt=`.
+
+export const HANDOFF_TTL_SECONDS = 120;
+
+export function mintHandoffNonce(input: { userId: string; organizationId: string; request?: Request }) {
+  const db = getManufacturerDb();
+  const now = Date.now();
+  const nonce = createOpaqueToken();
+  const metadata = getRequestMetadata(input.request);
+
+  db.delete(authNonces).where(lt(authNonces.expiresAt, now)).run();
+  db.insert(authNonces)
+    .values({
+      id: crypto.randomUUID(),
+      userId: input.userId,
+      organizationId: input.organizationId,
+      jti: hashToken(nonce),
+      purpose: "handoff",
+      expiresAt: now + HANDOFF_TTL_SECONDS * 1000,
+      ipAddress: metadata.ipAddress,
+      userAgent: metadata.userAgent,
+      createdAt: now,
+    })
+    .run();
+
+  return { nonce, expiresAt: now + HANDOFF_TTL_SECONDS * 1000 };
+}
+
+function findActiveNonce(nonce: string) {
+  const db = getManufacturerDb();
+  return db
+    .select()
+    .from(authNonces)
+    .where(
+      and(
+        eq(authNonces.jti, hashToken(nonce)),
+        gt(authNonces.expiresAt, Date.now()),
+        isNull(authNonces.consumedAt),
+      ),
+    )
+    .get();
+}
+
+export function peekHandoffNonce(nonce: string) {
+  const row = findActiveNonce(nonce);
+  if (!row) return null;
+  return { userId: row.userId, organizationId: row.organizationId, expiresAt: row.expiresAt };
+}
+
+/** Marks the nonce as used; a nonce can only ever be claimed once. */
+export function consumeHandoffNonce(nonce: string) {
+  const row = findActiveNonce(nonce);
+  if (!row) return null;
+
+  const db = getManufacturerDb();
+  const result = db
+    .update(authNonces)
+    .set({ consumedAt: Date.now() })
+    .where(and(eq(authNonces.id, row.id), isNull(authNonces.consumedAt)))
+    .run();
+  if (result.changes === 0) return null;
+
+  return { userId: row.userId, organizationId: row.organizationId };
 }
 
 export function writeAuditLog(input: {

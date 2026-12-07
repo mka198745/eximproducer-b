@@ -34,6 +34,7 @@ import { Brand } from "@/components/manufacturer/auth-shell";
 import { cn } from "@/components/manufacturer/ui";
 import { hasPermission, type PermissionKey } from "@/lib/manufacturer/permissions";
 import type { TenantContext } from "@/lib/manufacturer/session";
+import { authFetch, clearStoredSession } from "@/lib/manufacturer/client-auth";
 
 type NavigationItem = {
   label: string;
@@ -324,15 +325,18 @@ export function PortalShell({
   async function logout() {
     setLoggingOut(true);
     try {
-      const sessionResponse = await fetch("/api/manufacturer/auth/session");
+      const { response: sessionResponse } = await authFetch("/api/manufacturer/auth/session");
       const sessionPayload = await sessionResponse.json();
       const csrfToken = sessionPayload.data?.csrfToken;
       if (csrfToken) {
-        await fetch("/api/manufacturer/auth/logout", {
+        await authFetch("/api/manufacturer/auth/logout", {
           method: "POST",
           headers: { "x-csrf-token": csrfToken },
         });
       }
+      // Drop the local mirror too, otherwise the next visit silently
+      // re-authenticates from the stored token.
+      clearStoredSession();
       router.push("/uretici/giris");
       router.refresh();
     } finally {

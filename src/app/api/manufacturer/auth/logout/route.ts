@@ -2,9 +2,9 @@ import { apiOk, withApiErrors } from "@/lib/manufacturer/http";
 import { assertCsrf, assertSafeMutation } from "@/lib/manufacturer/security";
 import {
   SESSION_COOKIE,
-  destroySessionByToken,
   getRequestSession,
   getSessionTokenFromRequest,
+  revokeSessionByToken,
   writeAuditLog,
 } from "@/lib/manufacturer/session";
 
@@ -23,22 +23,29 @@ export async function POST(request: Request) {
       });
     }
 
-    destroySessionByToken(getSessionTokenFromRequest(request));
+    // Revoke every carrier that could still hold this identity: the cookie
+    // token, the Authorization header and any body-provided token.
+    let bodyToken: string | null = null;
+    try {
+      const body = (await request.clone().json()) as { token?: unknown };
+      if (typeof body.token === "string" && body.token.length) bodyToken = body.token;
+    } catch {
+      bodyToken = null;
+    }
+
+    for (const token of [getSessionTokenFromRequest(request), bodyToken]) {
+      revokeSessionByToken(token);
+    }
+
     const response = apiOk({ loggedOut: true });
-    response.cookies.set(SESSION_COOKIE, "", {
+    const cleared = {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
-      sameSite: "strict",
       path: "/",
       maxAge: 0,
-    });
-    response.cookies.set("eximera_mp_csrf", "", {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "strict",
-      path: "/",
-      maxAge: 0,
-    });
+    };
+    response.cookies.set(SESSION_COOKIE, "", cleared);
+    response.cookies.set("eximera_mp_csrf", "", cleared);
     return response;
   });
 }

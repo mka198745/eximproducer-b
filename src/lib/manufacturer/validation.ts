@@ -23,6 +23,10 @@ export const registerSchema = z.object({
   acceptTerms: z.boolean().refine((value) => value, "Kullanım koşullarını kabul etmelisiniz."),
 });
 
+export const checkHandoffSchema = z.object({
+  nonce: z.string().trim().min(32, "Geçersiz handoff jetonu.").max(128),
+});
+
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email("Geçerli bir e-posta adresi girin."),
   password: z.string().min(1, "Parola zorunludur.").max(128),

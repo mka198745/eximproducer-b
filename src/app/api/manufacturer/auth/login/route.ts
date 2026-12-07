@@ -12,6 +12,7 @@ import {
   csrfCookieOptions,
   sessionCookieOptions,
 } from "@/lib/manufacturer/session";
+import { cookies } from "next/headers";
 import { enforceRequestRateLimit } from "@/lib/manufacturer/rate-limit";
 
 export async function POST(request: Request) {
@@ -27,6 +28,10 @@ export async function POST(request: Request) {
       userId: result.userId,
       organizationId: result.organizationId,
       csrfToken,
+      // Token is exposed so cookie-blocked environments can authenticate with
+      // `Authorization: Bearer` / `X-Auth-Token` (see lib/client-auth.ts).
+      token: result.session.token,
+      expiresAt: result.session.expiresAt,
     });
 
     response.cookies.set(

@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 import { AlertCircle, ArrowRight, CheckCircle2, Eye, EyeOff, Loader2 } from "lucide-react";
 import { Button, Input } from "@/components/manufacturer/ui";
 import { AuthShell } from "@/components/manufacturer/auth-shell";
+import { rememberAuthPayload } from "@/lib/manufacturer/client-auth";
 
 type ApiPayload<T> = {
   ok: boolean;
@@ -18,6 +19,8 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
+    // Send/receive cookies even inside a cross-site iframe preview.
+    credentials: "include",
   });
   const payload = (await response.json()) as ApiPayload<T>;
   if (!response.ok || !payload.ok || !payload.data) {
@@ -99,7 +102,13 @@ export function LoginForm() {
     setError(null);
     setLoading(true);
     try {
-      await postJson("/api/manufacturer/auth/login", { email, password });
+      const result = await postJson<{ token: string; expiresAt: number; csrfToken: string }>(
+        "/api/manufacturer/auth/login",
+        { email, password },
+      );
+      // Mirror the session into localStorage: if the browser drops the cookie
+      // (iframe/third-party), every following request still authenticates.
+      rememberAuthPayload(result);
       router.push("/uretici/panel/genel-bakis");
       router.refresh();
     } catch (caught) {
@@ -177,7 +186,11 @@ export function RegisterForm() {
     setError(null);
     setLoading(true);
     try {
-      await postJson("/api/manufacturer/auth/register", form);
+      const result = await postJson<{ token?: string; expiresAt?: number; csrfToken?: string }>(
+        "/api/manufacturer/auth/register",
+        form,
+      );
+      rememberAuthPayload(result);
       router.push("/uretici/panel/genel-bakis");
       router.refresh();
     } catch (caught) {
@@ -296,10 +309,17 @@ export function InvitationAcceptForm() {
     setError(null);
     setLoading(true);
     try {
-      const result = await postJson<{ organizationName: string }>(
-        "/api/manufacturer/auth/invitations/accept",
-        { token, fullName: fullName || undefined, password: password || undefined },
-      );
+      const result = await postJson<{
+        organizationName: string;
+        token?: string;
+        expiresAt?: number;
+        csrfToken?: string;
+      }>("/api/manufacturer/auth/invitations/accept", {
+        token,
+        fullName: fullName || undefined,
+        password: password || undefined,
+      });
+      rememberAuthPayload(result);
       setSuccess(`${result.organizationName} organizasyonuna katılımınız tamamlandı. Yönlendiriliyorsunuz…`);
       setTimeout(() => {
         router.push("/uretici/panel/genel-bakis");

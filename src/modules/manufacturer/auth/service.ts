@@ -121,21 +121,85 @@ export function registerManufacturer(
   return { userId, organizationId, session };
 }
 
+const MAX_FAILED_LOGINS = 5;
+const LOCK_DURATION_MS = 15 * 60 * 1000;
+
+/** A throwaway hash so unknown accounts cost the same time as real ones. */
+const DUMMY_HASH = hashPassword("timing-equalisation-placeholder");
+
+function isLocked(user: { lockedUntil: number | null }) {
+  return Boolean(user.lockedUntil && user.lockedUntil > Date.now());
+}
+
+function registerFailedLogin(userId: string, current: number) {
+  const db = getManufacturerDb();
+  const nextCount = current + 1;
+  const now = Date.now();
+  db.update(users)
+    .set({
+      failedLoginCount: nextCount,
+      lockedUntil: nextCount >= MAX_FAILED_LOGINS ? now + LOCK_DURATION_MS : null,
+      updatedAt: now,
+    })
+    .where(eq(users.id, userId))
+    .run();
+}
+
 export function loginManufacturer(
   input: z.infer<typeof loginSchema>,
   request: Request,
 ) {
   const db = getManufacturerDb();
   const user = db.select().from(users).where(eq(users.email, input.email)).get();
-  const passwordValid = user ? verifyPassword(input.password, user.passwordHash) : false;
 
-  if (!user || !passwordValid || user.status !== "active") {
+  // Always run a scrypt comparison: an unknown e-mail must not be faster than a
+  // wrong password, otherwise response timing reveals which accounts exist.
+  const passwordValid = verifyPassword(input.password, user?.passwordHash ?? DUMMY_HASH);
+
+  if (!user) {
     logSecurityEvent({
       eventType: "auth.login_failed",
       severity: "warning",
-      metadata: { emailHash: hashToken(input.email) },
+      metadata: { emailHash: hashToken(input.email), reason: "unknown_account" },
     });
     throw new ApiError(401, "INVALID_CREDENTIALS", "E-posta veya parola hatalı.");
+  }
+
+  if (isLocked(user)) {
+    const minutes = Math.ceil(((user.lockedUntil ?? 0) - Date.now()) / 60000);
+    logSecurityEvent({
+      organizationId: null,
+      userId: user.id,
+      eventType: "auth.login_locked",
+      severity: "critical",
+      metadata: { minutesRemaining: minutes },
+    });
+    throw new ApiError(
+      423,
+      "ACCOUNT_TEMPORARILY_LOCKED",
+      `Çok fazla başarısız deneme. Hesap ${minutes} dakika kilitli.`,
+    );
+  }
+
+  if (!passwordValid) {
+    registerFailedLogin(user.id, user.failedLoginCount);
+    logSecurityEvent({
+      userId: user.id,
+      eventType: "auth.login_failed",
+      severity: "warning",
+      metadata: { emailHash: hashToken(input.email), attempt: user.failedLoginCount + 1 },
+    });
+    throw new ApiError(401, "INVALID_CREDENTIALS", "E-posta veya parola hatalı.");
+  }
+
+  if (user.status !== "active") {
+    logSecurityEvent({
+      userId: user.id,
+      eventType: "auth.login_failed",
+      severity: "warning",
+      metadata: { reason: "account_disabled" },
+    });
+    throw new ApiError(403, "ACCOUNT_DISABLED", "Hesabınız devre dışı. Yöneticinizle iletişime geçin.");
   }
 
   const membership = db
@@ -164,7 +228,10 @@ export function loginManufacturer(
   }
 
   const now = Date.now();
-  db.update(users).set({ lastLoginAt: now, updatedAt: now }).where(eq(users.id, user.id)).run();
+  db.update(users)
+    .set({ lastLoginAt: now, failedLoginCount: 0, lockedUntil: null, updatedAt: now })
+    .where(eq(users.id, user.id))
+    .run();
 
   const session = createSession({
     userId: user.id,

@@ -117,3 +117,79 @@ Aşağıdakiler çalışan sistem üzerinde uçtan uca doğrulandı:
   erişilmelidir; `127.0.0.1` üzerinde curl ile test ederken cookie'ler elle taşınmalıdır.
 - Üretimde gerçek PostgreSQL kullanılacaksa yalnızca `DATABASE_URL` verilmesi yeterlidir;
   gömülü sunucu adımı atlanabilir.
+
+## Kimlik doğrulama mimarisi (v2)
+
+Giriş sistemi, barındırılan önizleme/iframe ortamlarında çerez engellendiğinde de
+çalışacak şekilde yeniden kuruldu.
+
+### Taşıyıcı zinciri
+
+Her istekte kimlik şu sırayla çözülür:
+
+1. `eximera_mp_session` çerezi
+2. `Authorization: Bearer <token>`
+3. `X-Auth-Token: <token>`
+
+Böylece üçüncü taraf çerezleri engellendiğinde (iframe önizleme) oturum başlık
+token'ı ile devam eder. Token ayrıca localStorage'da tutulur
+(`eximera_mp_token`) ve `lib/manufacturer/client-auth.ts` içindeki `authFetch()`
+her isteğe ekler.
+
+### Çerez stratejisi
+
+| Ortam | SameSite | Secure | Partitioned |
+|---|---|---|---|
+| HTTPS (production) | `None` | ✓ | ✓ (CHIPS) |
+| HTTP localhost | `Lax` | — | — |
+
+`SameSite=Strict` kullanılmıyor: cross-site navigasyonda çerez düşürüldüğü için
+giriş sonrası kullanıcı tekrar giriş ekranına atılıyordu.
+`COOKIE_SECURE=true/false` ile zorlanabilir.
+
+### Handoff (korumalı sayfa geçişi)
+
+Panel sunucu tarafında render edilir ve yalnızca çerezi okuyabilir. Çerez
+engelliyse:
+
+1. İstemci `/api/manufacturer/auth/me` çağırır (`handoff: true`)
+2. Sunucu 120 saniyelik **tek kullanımlık** nonce üretir (DB'de yalnızca sha256 özeti)
+3. `/api/manufacturer/auth/claim` nonce'u çerez oturumuna çevirir, nonce tüketilir
+
+`SessionBridge` bileşeni bu zinciri otomatik yürütür; kullanıcı müdahalesi gerekmez.
+
+### Brute-force koruması
+
+- Başarısız denemeler `users.failed_login_count` içinde sayılır
+- 5 hatalı denemede hesap 15 dakika kilitlenir → `423 ACCOUNT_TEMPORARILY_LOCKED`
+- Bilinmeyen e-postalarda da scrypt çalıştırılır (zamanlama sızıntısını önler)
+- Ayrıca IP tabanlı sabit pencereli rate limit → `429 RATE_LIMITED`
+
+### Oturum iptali
+
+Logout `revoked_at` işaretler (kayıt silinmez, audit korunur) ve hem çerez hem
+başlık token'ını iptal eder. İptal edilmiş oturum anında `401` döner.
+
+### Yeni uç noktalar
+
+| Uç | İşlev |
+|---|---|
+| `POST /api/manufacturer/auth/me` | Çerez → Bearer → X-Auth-Token sırasıyla kimlik çözer, handoff jetonu üretir |
+| `POST /api/manufacturer/auth/claim` | Tek kullanımlık nonce'u oturuma çevirir |
+| `GET /api/manufacturer/auth/claim` | Tanı: hangi taşıyıcı geldi, oturum çözüldü mü |
+
+### Doğrulanan testler
+
+| Test | Sonuç |
+|---|---|
+| Migration v2 (revoked_at, sayaçlar, auth_nonces) | Mevcut veritabanına uygulandı |
+| Login → `token` + `expiresAt` döner | ✓ |
+| Çerez yok, yalnız `Bearer` / `X-Auth-Token` | 200 |
+| Çerez yok, kimlik yok | 401 |
+| Handoff: nonce üret → claim → panel | 200 |
+| Aynı nonce ikinci kez | 410 |
+| 5 hatalı parola → hesap kilidi | 423 |
+| Logout → çerez ve token iptali | 401 / 401 |
+| CSRF'siz PATCH | 403 |
+| Kısıtlı rol (Production Manager) | `audit-logs`, `users` → 403 |
+| Tüm panel sayfaları (çerezle) | 200 |

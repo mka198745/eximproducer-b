@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Badge, Button, Card, Input, Select } from "@/components/manufacturer/ui";
 import { formatDateTime, roleLabels } from "@/lib/manufacturer/format";
+import { authFetch } from "@/lib/manufacturer/client-auth";
 
 type Member = {
   membershipId: string;
@@ -50,7 +51,7 @@ type Invitation = {
 };
 
 async function getCsrfToken() {
-  const response = await fetch("/api/manufacturer/auth/session");
+  const { response } = await authFetch("/api/manufacturer/auth/session");
   const payload = await response.json();
   const token = payload.data?.csrfToken;
   if (!token) throw new Error("Oturum doğrulanamadı. Lütfen tekrar giriş yapın.");
@@ -59,7 +60,7 @@ async function getCsrfToken() {
 
 async function requestJson(url: string, method: string, body?: unknown) {
   const csrfToken = await getCsrfToken();
-  const response = await fetch(url, {
+  const { response } = await authFetch(url, {
     method,
     headers: {
       ...(body ? { "content-type": "application/json" } : {}),

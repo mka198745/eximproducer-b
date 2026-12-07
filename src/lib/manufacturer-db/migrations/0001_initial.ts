@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { authHardeningMigration } from "./0002_auth_hardening";
 
 export type ManufacturerMigration = {
   version: number;
@@ -229,6 +230,7 @@ export const manufacturerMigrations: ManufacturerMigration[] = [
       CREATE UNIQUE INDEX IF NOT EXISTS system_settings_org_key_unique ON system_settings(organization_id, key);
     `,
   },
+  authHardeningMigration,
 ];
 
 export type SqliteConnection = Database.Database;

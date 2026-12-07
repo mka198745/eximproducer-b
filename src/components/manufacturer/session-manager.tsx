@@ -5,6 +5,7 @@ import { useState } from "react";
 import { AlertCircle, Loader2, Monitor, XCircle } from "lucide-react";
 import { Badge, Button, Card } from "@/components/manufacturer/ui";
 import { formatDateTime } from "@/lib/manufacturer/format";
+import { authFetch } from "@/lib/manufacturer/client-auth";
 
 type SessionItem = {
   id: string;
@@ -25,12 +26,12 @@ export function SessionManager({ sessions }: { sessions: SessionItem[] }) {
     setPending(sessionId);
     setError(null);
     try {
-      const sessionResponse = await fetch("/api/manufacturer/auth/session");
+      const { response: sessionResponse } = await authFetch("/api/manufacturer/auth/session");
       const sessionPayload = await sessionResponse.json();
       const csrfToken = sessionPayload.data?.csrfToken;
       if (!csrfToken) throw new Error("Oturum doğrulanamadı.");
 
-      const response = await fetch(`/api/manufacturer/sessions/${sessionId}`, {
+      const { response } = await authFetch(`/api/manufacturer/sessions/${sessionId}`, {
         method: "DELETE",
         headers: { "x-csrf-token": csrfToken },
       });
