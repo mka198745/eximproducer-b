@@ -342,12 +342,13 @@ export function PortalShell({
 
   return (
     <div className="min-h-screen bg-[#F5F7FA]">
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[282px] lg:block">
+      {/* Tablet (md) and up use the desktop rail; only phones get the drawer. */}
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[240px] md:block lg:w-[282px]">
         <SidebarContent session={session} />
       </aside>
 
       {mobileOpen ? (
-        <div className="fixed inset-0 z-50 lg:hidden">
+        <div className="fixed inset-0 z-50 md:hidden">
           <button
             className="absolute inset-0 bg-[#071426]/65 backdrop-blur-sm"
             onClick={() => setMobileOpen(false)}
@@ -366,11 +367,11 @@ export function PortalShell({
         </div>
       ) : null}
 
-      <div className="lg:pl-[282px]">
+      <div className="md:pl-[240px] lg:pl-[282px]">
         <header className="sticky top-0 z-30 flex h-[72px] items-center justify-between border-b border-slate-200/80 bg-white/95 px-4 backdrop-blur sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
             <button
-              className="rounded-xl border border-slate-200 p-2 text-slate-600 lg:hidden"
+              className="rounded-xl border border-slate-200 p-2 text-slate-600 md:hidden"
               onClick={() => setMobileOpen(true)}
               aria-label="Menüyü aç"
             >
@@ -378,19 +379,19 @@ export function PortalShell({
             </button>
             <div>
               <p className="text-xs text-slate-400">EXIMERA Manufacturer Portal</p>
-              <p className="mt-0.5 max-w-[210px] truncate text-sm font-semibold text-[#0B1F3A] sm:max-w-md">
+              <p className="mt-0.5 max-w-[210px] truncate text-sm font-semibold text-[#0B1F3A] sm:max-w-md md:max-w-[190px] lg:max-w-md">
                 {session.organization.name}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-2 sm:gap-4">
-            <div className="hidden items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 md:flex">
+            <div className="hidden items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 sm:flex">
               <ShieldCheck className="h-3.5 w-3.5" />
               Güvenli oturum
             </div>
             <div className="hidden text-right sm:block">
               <p className="text-sm font-semibold text-[#172033]">{session.fullName}</p>
-              <p className="text-xs text-slate-400">{session.email}</p>
+              <p className="max-w-[190px] truncate text-xs text-slate-400 lg:max-w-[240px]">{session.email}</p>
             </div>
             <button
               onClick={logout}

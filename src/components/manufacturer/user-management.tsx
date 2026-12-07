@@ -185,7 +185,7 @@ export function UserManagement({
               </p>
             </div>
           </div>
-          <form onSubmit={invite} className="grid gap-4 md:grid-cols-[1.2fr_1fr_1fr_auto] md:items-end">
+          <form onSubmit={invite} className="grid gap-4 md:grid-cols-2 md:items-end lg:grid-cols-[1.2fr_1fr_1fr_auto]">
             <Input label="E-posta adresi" name="email" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="kullanici@firma.com" />
             <Select label="Rol" name="roleKey" value={roleKey} onChange={(event) => setRoleKey(event.target.value)}>
               {inviteRoles.map((role) => (

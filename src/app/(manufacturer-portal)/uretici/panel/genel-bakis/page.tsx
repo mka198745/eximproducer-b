@@ -98,7 +98,7 @@ export default async function ManufacturerDashboardPage() {
       />
 
       {organization.verificationStatus === "draft" ? (
-        <div className="mb-6 flex flex-col gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mb-6 flex flex-col gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-5 md:flex-row md:items-center md:justify-between">
           <div className="flex gap-3">
             <CircleAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
             <div>
@@ -143,7 +143,7 @@ export default async function ManufacturerDashboardPage() {
         })}
       </div>
 
-      <div className="mt-6 grid gap-6 xl:grid-cols-[1.45fr_0.85fr]">
+      <div className="mt-6 grid gap-6 md:grid-cols-2 lg:grid-cols-[1.45fr_0.85fr]">
         <Card className="overflow-hidden">
           <div className="border-b border-slate-100 px-5 py-4 sm:px-6">
             <h2 className="font-bold text-[#0B1F3A]">FAZ 1 altyapı durumu</h2>
@@ -151,7 +151,7 @@ export default async function ManufacturerDashboardPage() {
               Üretici portalının bağımsız ve güvenli temel servisleri
             </p>
           </div>
-          <div className="grid gap-px bg-slate-100 sm:grid-cols-2">
+          <div className="grid gap-px bg-slate-100 md:grid-cols-2">
             {[
               ["Bağımsız SQLite veritabanı", "eximera-manufacturer.db · WAL"],
               ["Kimlik doğrulama", "Scrypt parola · 12 saatlik oturum"],

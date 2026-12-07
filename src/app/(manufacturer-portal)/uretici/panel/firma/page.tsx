@@ -26,7 +26,7 @@ export default async function OrganizationProfilePage() {
         }
       />
 
-      <div className="mb-6 grid gap-4 md:grid-cols-3">
+      <div className="mb-6 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         <Card className="flex items-center gap-4 p-5">
           <div className="rounded-xl bg-blue-50 p-3 text-[#1F5EFF]"><Building2 className="h-5 w-5" /></div>
           <div><p className="text-xs text-slate-400">Organizasyon</p><p className="mt-1 font-semibold text-[#172033]">{data.organization.name}</p></div>

@@ -20,7 +20,7 @@ export default async function SettingsPage() {
         title="Ayarlar ve Güvenlik"
         description="Oturumlarınızı ve üretici hesabınızın güvenlik ayarlarını yönetin."
       />
-      <div className="mb-6 grid gap-4 md:grid-cols-3">
+      <div className="mb-6 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         <Card className="p-5">
           <KeyRound className="h-5 w-5 text-[#1F5EFF]" />
           <h2 className="mt-4 text-sm font-semibold text-[#172033]">Oturum süresi</h2>
