@@ -46,23 +46,54 @@ export function assertSafeMutation(request: Request) {
     throw new ApiError(403, "INVALID_ORIGIN", "İstek kaynağı doğrulanamadı.");
   }
 
+  /**
+   * Origin allow-list.
+   *
+   * Behind the preview proxy the request carries the PUBLIC host in
+   * `x-forwarded-host` (comma-separated when several proxies chain) while
+   * `request.url` holds the internal address. Comparing against a single host
+   * therefore rejected the browser's own origin and every login failed with
+   * INVALID_ORIGIN. All forwarded hosts are accepted, and BOTH schemes are
+   * allowed because the proxy terminates TLS: the app itself sees plain HTTP.
+   */
   const requestUrl = new URL(request.url);
-  const forwardedHost = request.headers.get("x-forwarded-host");
-  const host = forwardedHost ?? request.headers.get("host") ?? requestUrl.host;
-  const forwardedProtocol = request.headers.get("x-forwarded-proto");
-  const protocol = forwardedProtocol ?? requestUrl.protocol.replace(":", "");
 
-  const validHosts = new Set([host, requestUrl.host]);
+  const forwardedHosts = (request.headers.get("x-forwarded-host") ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  const hostValues = [
+    ...forwardedHosts,
+    request.headers.get("host"),
+    requestUrl.host,
+  ].filter((value): value is string => Boolean(value));
+
   const validOrigins = new Set<string>();
-  for (const candidateHost of validHosts) {
+  const validHosts = new Set<string>();
+  for (const candidateHost of hostValues) {
+    validHosts.add(candidateHost);
     validOrigins.add(`https://${candidateHost}`);
-    if (process.env.NODE_ENV !== "production") {
-      validOrigins.add(`http://${candidateHost}`);
-    }
+    validOrigins.add(`http://${candidateHost}`);
   }
-  if (forwardedProtocol) validOrigins.add(`${protocol}://${host}`);
 
-  if (!validHosts.has(originUrl.host) || !validOrigins.has(origin)) {
+  /**
+   * Additional fallback for proxies that rewrite Host but drop x-forwarded-host.
+   *
+   * `sec-fetch-site` is client-controlled and must NOT be trusted on its own,
+   * so a same-origin hint is only honoured when the Origin host is the public
+   * host we are serving (never an arbitrary third-party domain).
+   */
+  const sameOriginHint = fetchSite === "same-origin";
+  const originHostLooksLocal =
+    originUrl.host === requestUrl.host ||
+    /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(originUrl.host);
+
+  const originAllowed =
+    validOrigins.has(origin) ||
+    originUrl.host === requestUrl.host ||
+    (sameOriginHint && originHostLooksLocal);
+
+  if (!originAllowed) {
     throw new ApiError(403, "INVALID_ORIGIN", "İstek kaynağı doğrulanamadı.");
   }
 }

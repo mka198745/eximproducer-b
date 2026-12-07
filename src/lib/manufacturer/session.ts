@@ -57,17 +57,34 @@ type CreateSessionInput = {
  * (CHIPS) whenever the request is served over HTTPS, and fall back to `Lax`
  * on plain-HTTP localhost where `Secure` cookies are not accepted.
  */
-function isSecureRequest() {
+export function isSecureRequest(_request?: Request) {
   if (process.env.COOKIE_SECURE === "true") return true;
   if (process.env.COOKIE_SECURE === "false") return false;
-  if (process.env.NODE_ENV !== "production") return false;
 
-  const baseUrl = process.env.APP_BASE_URL ?? "";
-  return baseUrl.startsWith("https://");
+  /**
+   * NOTE: do NOT derive this from request headers.
+   *
+   * The Next.js standalone server rewrites `x-forwarded-proto` to `http`
+   * before the request reaches our code, so header sniffing silently produced
+   * non-Secure cookies on an HTTPS-only preview — and the browser then dropped
+   * the session cookie, which looked like "login does not work".
+   *
+   * The deployment therefore declares its scheme explicitly. `npm start`
+   * passes PUBLIC_ORIGIN/https automatically (see scripts/start.mjs).
+   */
+  const publicOrigin = process.env.PUBLIC_ORIGIN ?? process.env.APP_BASE_URL ?? "";
+  if (publicOrigin.startsWith("https://")) return true;
+  if (publicOrigin.startsWith("http://localhost") || publicOrigin.startsWith("http://127.0.0.1")) {
+    return false;
+  }
+
+  // Unknown scheme: prefer Secure. A dropped cookie on HTTP is less harmful
+  // than a session that silently never persists on HTTPS.
+  return process.env.NODE_ENV === "production";
 }
 
-export function sessionCookieOptions(expiresAt: Date) {
-  const secure = isSecureRequest();
+export function sessionCookieOptions(expiresAt: Date, request?: Request) {
+  const secure = isSecureRequest(request);
   return {
     httpOnly: true,
     secure,
@@ -78,8 +95,8 @@ export function sessionCookieOptions(expiresAt: Date) {
   };
 }
 
-export function csrfCookieOptions(expiresAt: Date) {
-  const secure = isSecureRequest();
+export function csrfCookieOptions(expiresAt: Date, request?: Request) {
+  const secure = isSecureRequest(request);
   return {
     httpOnly: true,
     secure,

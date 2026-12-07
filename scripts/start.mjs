@@ -26,6 +26,32 @@ dotenv.config({ path: [path.join(ROOT, ".env.local"), path.join(ROOT, ".env")], 
 const PORT = process.env.PORT ?? "3000";
 const HOSTNAME = process.env.HOSTNAME ?? "0.0.0.0";
 
+/**
+ * Decide whether session cookies must be `Secure`.
+ *
+ * The Next.js standalone server rewrites `x-forwarded-proto` to `http`, so the
+ * app cannot sniff the public scheme per request. Instead we infer it here:
+ * a PUBLIC_ORIGIN / APP_BASE_URL wins, then the hosting-provided addresses
+ * (E2B preview sets E2B_PUBLIC_ORIGIN / E2B_SANDBOX_URL, all HTTPS).
+ */
+const declaredOrigin =
+  process.env.PUBLIC_ORIGIN ?? process.env.APP_BASE_URL ?? process.env.E2B_PUBLIC_ORIGIN ?? "";
+
+const hostingOrigin = [
+  process.env.E2B_PUBLIC_ORIGIN,
+  process.env.E2B_SANDBOX_URL,
+  process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : undefined,
+].find(Boolean);
+
+const publicOrigin =
+  declaredOrigin ||
+  (hostingOrigin ? hostingOrigin.replace(/^http:\/\//, "https://") : `http://localhost:${PORT}`);
+
+const cookieSecure =
+  process.env.COOKIE_SECURE ?? (publicOrigin.startsWith("https://") ? "true" : "false");
+
+console.log(`i Public origin: ${publicOrigin} (Secure cookies: ${cookieSecure})`);
+
 function fail(message) {
   console.error(`\n✖ ${message}\n`);
   process.exit(1);
@@ -73,6 +99,8 @@ const child = spawn(process.execPath, [SERVER], {
     // Pin the project root so the SQLite database and storage paths stay
     // outside `.next/standalone` even though Next changes the server cwd.
     PROJECT_ROOT: ROOT,
+    PUBLIC_ORIGIN: publicOrigin,
+    COOKIE_SECURE: cookieSecure,
     MANUFACTURER_DATABASE_PATH:
       process.env.MANUFACTURER_DATABASE_PATH ?? path.join(ROOT, "data", "eximera-manufacturer.db"),
     PORT,

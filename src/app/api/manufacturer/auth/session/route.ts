@@ -27,7 +27,7 @@ export async function GET(request: Request) {
     response.cookies.set(
       "eximera_mp_csrf",
       csrfToken,
-      csrfCookieOptions(new Date(session.expiresAt)),
+      csrfCookieOptions(new Date(session.expiresAt), request),
     );
     return response;
   });

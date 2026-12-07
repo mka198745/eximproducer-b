@@ -334,9 +334,14 @@ export function PortalShell({
           headers: { "x-csrf-token": csrfToken },
         });
       }
-      // Drop the local mirror too, otherwise the next visit silently
-      // re-authenticates from the stored token.
+      // Drop the local mirror and any handoff attempt state, otherwise the
+      // next visit silently re-authenticates from the stored token.
       clearStoredSession();
+      try {
+        window.sessionStorage.removeItem("eximera_mp_handoff_attempt");
+      } catch {
+        /* ignore */
+      }
       router.push("/uretici/giris");
       router.refresh();
     } finally {

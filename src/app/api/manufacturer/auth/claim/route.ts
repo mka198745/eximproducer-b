@@ -6,6 +6,7 @@ import {
   createSession,
   csrfCookieOptions,
   getRequestSession,
+  isSecureRequest,
   sessionCookieOptions,
 } from "@/lib/manufacturer/session";
 import { checkHandoffSchema } from "@/lib/manufacturer/validation";
@@ -48,12 +49,12 @@ export async function POST(request: Request) {
     response.cookies.set(
       SESSION_COOKIE,
       session.token,
-      sessionCookieOptions(new Date(session.expiresAt)),
+      sessionCookieOptions(new Date(session.expiresAt), request),
     );
     response.cookies.set(
       "eximera_mp_csrf",
       csrfToken,
-      csrfCookieOptions(new Date(session.expiresAt)),
+      csrfCookieOptions(new Date(session.expiresAt), request),
     );
     return response;
   });
@@ -71,6 +72,15 @@ export async function GET(request: Request) {
       cookieHeaderPresent: Boolean(request.headers.get("cookie")),
       authorizationPresent: Boolean(request.headers.get("authorization")),
       xAuthTokenPresent: Boolean(request.headers.get("x-auth-token")),
+      // Deployment diagnostics: explains the cookie flags that were chosen.
+      cookieDiagnostics: {
+        secureCookie: isSecureRequest(request),
+        forwardedProto: request.headers.get("x-forwarded-proto"),
+        forwardedHost: request.headers.get("x-forwarded-host"),
+        host: request.headers.get("host"),
+        nodeEnv: process.env.NODE_ENV,
+        cookieSecureOverride: process.env.COOKIE_SECURE ?? null,
+      },
     });
   });
 }

@@ -35,12 +35,12 @@ export async function POST(request: Request) {
     response.cookies.set(
       SESSION_COOKIE,
       result.session.token,
-      sessionCookieOptions(new Date(result.session.expiresAt)),
+      sessionCookieOptions(new Date(result.session.expiresAt), request),
     );
     response.cookies.set(
       "eximera_mp_csrf",
       csrfToken,
-      csrfCookieOptions(new Date(result.session.expiresAt)),
+      csrfCookieOptions(new Date(result.session.expiresAt), request),
     );
     return response;
   });

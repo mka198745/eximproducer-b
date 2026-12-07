@@ -4,6 +4,7 @@ import {
   SESSION_COOKIE,
   getRequestSession,
   getSessionTokenFromRequest,
+  isSecureRequest,
   revokeSessionByToken,
   writeAuditLog,
 } from "@/lib/manufacturer/session";
@@ -38,9 +39,13 @@ export async function POST(request: Request) {
     }
 
     const response = apiOk({ loggedOut: true });
+    // Security flags must match how the cookie was issued, otherwise browsers
+    // ignore the deletion and the stale cookie keeps being sent.
+    const secure = isSecureRequest(request);
     const cleared = {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure,
+      sameSite: secure ? ("none" as const) : ("lax" as const),
       path: "/",
       maxAge: 0,
     };
