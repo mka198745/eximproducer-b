@@ -6,7 +6,7 @@ import { useState, type FormEvent } from "react";
 import { AlertCircle, ArrowRight, CheckCircle2, Eye, EyeOff, Loader2 } from "lucide-react";
 import { Button, Input } from "@/components/manufacturer/ui";
 import { AuthShell } from "@/components/manufacturer/auth-shell";
-import { hasSessionCookie, rememberAuthPayload } from "@/lib/manufacturer/client-auth";
+import { rememberAuthPayload } from "@/lib/manufacturer/client-auth";
 
 type ApiPayload<T> = {
   ok: boolean;
@@ -91,6 +91,7 @@ function PasswordInput({
 }
 
 export function LoginForm() {
+  const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -100,6 +101,9 @@ export function LoginForm() {
     event.preventDefault();
     setError(null);
     setLoading(true);
+    const nextPath = searchParams.get("next");
+    const target =
+      nextPath && nextPath.startsWith("/uretici/") ? nextPath : "/uretici/panel/genel-bakis";
     try {
       const result = await postJson<{
         token: string;
@@ -113,24 +117,16 @@ export function LoginForm() {
       rememberAuthPayload(result);
 
       /**
-       * Navigation must be a FULL page load, never `router.push`.
+       * Reference flow: store the token, then navigate. The client does NOT
+       * inspect the session cookie (it is `HttpOnly`), so there is no
+       * "was the cookie accepted?" branch to get wrong.
        *
-       * The panel is a Server Component guarded by a cookie read. A client-side
-       * transition fetches the RSC payload, and a redirect response (or a route
-       * handler returning HTML) makes that payload invalid — which is what made
-       * sign-in appear broken. `window.location.assign` guarantees the browser
-       * issues a real document request that carries the new cookie.
-       *
-       * If the marker cookie is missing the browser dropped our cookies
-       * (third-party iframe). Following the single-use handoff URL makes the
-       * handoff Route Handler write a fresh session before the panel loads.
+       * `window.location.assign` performs a FULL page load. The panel is a
+       * Server Component guarded server-side, so a real document request is
+       * what carries the cookie when the browser kept it — and if the browser
+       * dropped it, the request still succeeds thanks to the stored token being
+       * replayed by AuthGuard. Either way sign-in terminates on the panel.
        */
-      const cookieAccepted = hasSessionCookie();
-      const target =
-        !cookieAccepted && result.handoffPath
-          ? result.handoffPath
-          : "/uretici/panel/genel-bakis";
-
       window.location.assign(target);
       return;
     } catch (caught) {

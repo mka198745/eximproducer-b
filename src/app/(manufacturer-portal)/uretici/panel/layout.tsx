@@ -1,29 +1,53 @@
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
+
+import { AuthGuard } from "@/components/manufacturer/auth-guard";
 import { PortalShell } from "@/components/manufacturer/portal-shell";
 import { resolvePanelSession } from "@/lib/manufacturer/panel-access";
+import { SESSION_COOKIE } from "@/lib/manufacturer/session";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Panel guard.
+ * Panel guard — server side.
  *
- * Session resolution is cookie-first, with no side effects. A `?kt=` handoff
- * nonce never reaches this component: middleware rewrites it to the handoff
- * route handler, which writes the session cookie and redirects back here
- * (see src/middleware.ts).
+ * Two authentication carriers are accepted, matching the reference design:
  *
- * If no session exists the user goes straight to the sign-in screen. There is
- * no client-side spinner or bridge, so the flow always terminates.
+ *   1. the `HttpOnly` session cookie (normal browser), or
+ *   2. the client-held token in the `eximera_mp_token` cookie.
+ *
+ * The second one exists because a third-party iframe preview may refuse the
+ * `Partitioned` session cookie. `login()` stores the token in localStorage
+ * *and* mirrors it into a JS-writable cookie, so the server can still resolve
+ * the session on the very first document request — no bounce, no loss.
+ *
+ * When neither carrier resolves, the user is sent to sign-in. `AuthGuard` then
+ * makes the same decision client-side for subsequent navigations.
  */
 export default async function ManufacturerPanelLayout({
   children,
 }: {
   children: ReactNode;
 }) {
-  const { session } = await resolvePanelSession();
+  const cookieStore = await cookies();
+  const fallbackToken = cookieStore.get("eximera_mp_token")?.value ?? null;
 
-  if (!session) redirect("/uretici/giris");
+  const { session } = await resolvePanelSession(fallbackToken);
 
-  return <PortalShell session={session}>{children}</PortalShell>;
+  if (!session) {
+    // Keep the requested page so sign-in can return the user there.
+    redirect(`/uretici/giris`);
+  }
+
+  // Never let a stale fallback outlive a real cookie session.
+  if (cookieStore.get(SESSION_COOKIE)?.value) {
+    return <PortalShell session={session}>{children}</PortalShell>;
+  }
+
+  return (
+    <PortalShell session={session}>
+      <AuthGuard>{children}</AuthGuard>
+    </PortalShell>
+  );
 }

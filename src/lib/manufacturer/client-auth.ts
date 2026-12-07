@@ -38,21 +38,62 @@ function writeStorage(key: string, value: unknown) {
 }
 
 /**
- * `true` when the browser kept our login marker cookie.
+ * `true` when the browser accepted our non-secret login marker.
  *
- * The session cookie is `HttpOnly` by design, so JavaScript cannot see it —
- * checking `document.cookie` for `eximera_mp_session` always returns false and
- * would mark every successful login as "cookie dropped". The server therefore
- * sets a companion cookie (`eximera_mp_auth`) that holds no secret and is
- * readable on purpose. It is also NOT `Partitioned`, so it survives in contexts
- * where the partitioned session cookie is discarded — exactly the case we need
- * to detect.
+ * This is only a diagnostic hint (e.g. for the handoff fallback); the routing
+ * decision is made from the stored token, exactly like the reference client
+ * context. The session cookie itself is `HttpOnly`, so it is not inspectable.
  */
-export function hasSessionCookie() {
+export function hasAuthMarker() {
   if (typeof document === "undefined") return false;
   return document.cookie
     .split(";")
     .some((entry) => entry.trim().startsWith("eximera_mp_auth="));
+}
+
+export const hasSessionCookie = hasAuthMarker;
+
+/**
+ * JS-writable mirror of the stored token.
+ *
+ * `eximera_mp_session` is `HttpOnly`, so the server cannot receive it on the
+ * first navigation if the browser dropped it (third-party iframe). This cookie
+ * is written by `login()` and readable by the server layout, which is what lets
+ * a cookie-blocked preview open the panel on the very first request instead of
+ * bouncing. It is not the primary carrier: `authFetch` still sends the token as
+ * a header, and the server always validates it against the database.
+ */
+const TOKEN_COOKIE = "eximera_mp_token";
+
+function cookieFlags(expiresAt: number) {
+  const secure = typeof window !== "undefined" && window.location.protocol === "https:";
+  const parts = [
+    `Path=/`,
+    `Max-Age=${Math.max(0, Math.floor((expiresAt - Date.now()) / 1000))}`,
+    // SameSite=None is required for the cross-site iframe preview; browsers only
+    // accept it together with Secure, which we set whenever the page is HTTPS.
+    `SameSite=${secure ? "None" : "Lax"}`,
+  ];
+  if (secure) parts.push("Secure");
+  return parts.join("; ");
+}
+
+export function writeTokenCookie(token: string, expiresAt: number) {
+  if (typeof document === "undefined") return;
+  try {
+    document.cookie = `${TOKEN_COOKIE}=${encodeURIComponent(token)}; ${cookieFlags(expiresAt)}`;
+  } catch {
+    /* cookie writes may be blocked — headers still carry the token */
+  }
+}
+
+export function clearTokenCookie() {
+  if (typeof document === "undefined") return;
+  try {
+    document.cookie = `${TOKEN_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
+  } catch {
+    /* ignore */
+  }
 }
 
 export function getStoredToken(): string | null {
@@ -82,6 +123,7 @@ export function clearStoredSession() {
   try {
     window.localStorage.removeItem(TOKEN_KEY);
     window.localStorage.removeItem(CSRF_KEY);
+    clearTokenCookie();
   } catch {
     /* ignore */
   }
@@ -123,7 +165,10 @@ export function rememberAuthPayload(payload: {
   expiresAt?: number;
   csrfToken?: string;
 }) {
-  if (payload.token && payload.expiresAt) storeSession(payload.token, payload.expiresAt);
+  if (payload.token && payload.expiresAt) {
+    storeSession(payload.token, payload.expiresAt);
+    writeTokenCookie(payload.token, payload.expiresAt);
+  }
   if (payload.csrfToken) storeCsrfToken(payload.csrfToken);
 }
 

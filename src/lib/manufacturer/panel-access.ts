@@ -12,11 +12,12 @@ import { getCurrentSession, type TenantContext } from "./session";
  * tried it failed at render time. Keeping this function pure removes that
  * failure mode entirely.
  */
-export async function resolvePanelSession(): Promise<{
+export async function resolvePanelSession(headerToken?: string | null): Promise<{
   session: TenantContext | null;
   claimed: boolean;
 }> {
-  const session = await getCurrentSession();
+  // Cookie first, then the client-held token (iframe cookie blocking).
+  const session = await getCurrentSession(headerToken);
   return { session, claimed: false };
 }
 

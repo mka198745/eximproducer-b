@@ -362,9 +362,16 @@ export async function requireApiPermission(request: Request, permission?: string
   return session;
 }
 
-export async function getCurrentSession() {
+/**
+ * Resolves the session for a Server Component / Server Action.
+ *
+ * `headerToken` lets a guarded page authenticate with the client-held token
+ * when the browser dropped the cookie (third-party iframe preview). The page
+ * passes it via `AuthGuard` (see components/manufacturer/auth-guard.tsx).
+ */
+export async function getCurrentSession(headerToken?: string | null) {
   const cookieStore = await cookies();
-  return getSessionByToken(cookieStore.get(SESSION_COOKIE)?.value);
+  return getSessionByToken(cookieStore.get(SESSION_COOKIE)?.value ?? headerToken ?? null);
 }
 
 export async function requirePagePermission(permission?: string) {

@@ -118,6 +118,45 @@ Aşağıdakiler çalışan sistem üzerinde uçtan uca doğrulandı:
 - Üretimde gerçek PostgreSQL kullanılacaksa yalnızca `DATABASE_URL` verilmesi yeterlidir;
   gömülü sunucu adımı atlanabilir.
 
+## Önizleme modu giriş akışı (referans uygulama ile birebir)
+
+Akış üç katmandır ve istemci **çerez durumuna karar vermez**:
+
+```
+[İstemci]  auth-forms.tsx (login)  →  client-auth.ts (localStorage + token çerezi)
+                │ POST (relative URL, aynı origin)
+[API]      src/app/api/manufacturer/auth/login/route.ts
+                │ scrypt + timingSafeEqual, sha256 jti
+[Çekirdek] src/lib/manufacturer/session.ts   (oturum motoru)
+           src/lib/manufacturer/crypto.ts    (şifre özeti)
+[Veri]     SQLite: users, user_sessions, auth_nonces
+```
+
+**İstemci (`login`)**: `POST /api/manufacturer/auth/login` → `data.token` alınır →
+`rememberAuthPayload()` token'ı **localStorage**'a ve `eximera_mp_token` çerezine
+yazar → `window.location.assign()` ile **tam sayfa** gezinme. Hata varsa mesaj
+gösterilir. `document.cookie` üzerinden oturum çerezi sorgulanmaz (HttpOnly).
+
+**Token köprüsü (`eximera_mp_token`)**: `HttpOnly` oturum çerezi iframe'de
+düşerse, sunucu panel isteğinde bu çerezi okuyup oturumu yine de çözer. Böylece
+ilk istekte panel açılır; geri dönme döngüsü oluşmaz. Değer her zaman veritabanına
+karşı doğrulanır.
+
+**Taşıyıcı sırası (sunucu)**: `eximera_mp_session` çerezi → `Authorization: Bearer`
+→ `X-Auth-Token`. Panel guard'ı ek olarak `eximera_mp_token` çerezini dener.
+
+**Oturum motoru**: `createSession()` 32 baytlık rastgele token üretir; DB'de yalnız
+`sha256(token)` (jti) saklanır. Çözme koşulu: iptal edilmemiş (`revoked_at` boş) +
+süresi dolmamış + kullanıcı/organizasyon aktif. Ömür **7 gün**.
+
+**Şifre özeti**: `scrypt$N$r$p$salt$hash`; doğrulama `timingSafeEqual` ile
+sabit-zamanlı. Kullanıcı bulunamasa bile sahte bir scrypt çalıştırılır (zaman
+analizine karşı). Ham şifre hiçbir yere yazılmaz.
+
+**İstemci kapısı**: `AuthGuard` localStorage'daki token'a bakar; yoksa tam sayfa
+olarak `/uretici/giris?next=…` adresine gider. Token varsa panel render olur ve
+`authFetch()` her isteğe `Authorization: Bearer` + `X-Auth-Token` ekler.
+
 ## Kimlik doğrulama mimarisi (v2)
 
 ### Çerez görünürlüğü ve giriş akışı
